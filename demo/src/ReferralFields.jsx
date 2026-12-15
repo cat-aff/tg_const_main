@@ -52,11 +52,8 @@ function ReferralPicker({ initialChannel, select, close }) {
   }, [initialChannel]);
 
   function changeChannel(value) {
-    request.current?.abort();
     setChatId(value);
-    setResult(null);
-    setProblem('');
-    setLoading(false);
+    void search(value, query.trim());
   }
 
   const items = result?.items.filter(item => referralBase(item.url)) ?? [];
@@ -77,7 +74,7 @@ function ReferralPicker({ initialChannel, select, close }) {
           <Button type="submit" icon={Search} disabled={loading}>{t('Пошук')}</Button>
         </form>
       </search>}
-      {(loading || !channels) && <small role="status">{t('Завантажуємо посилання…')}</small>}
+      {(loading || !channels) && <small>{t('Завантажуємо посилання…')}</small>}
       {problem && <small className="warning-text" role="alert">{problem}</small>}
       {result && !loading && !items.length && <small role="status">{t('Придатних посилань на цій сторінці немає.')}</small>}
       {items.length > 0 && <ul className="referral-options">
