@@ -82,7 +82,7 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
 
   router.get('/referrals/channels', route(async (req, res) => {
     const approver = await referrals?.getApprover();
-    res.json({ configured: Boolean(approver?.configured), channels: approver?.configured ? approver.channels : [] });
+    res.json({ configured: Boolean(approver?.configured), channels: approver?.configured ? await approver.listChannels() : [] });
   }));
 
   router.post('/referrals/search', route(async (req, res) => {

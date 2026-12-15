@@ -5,6 +5,7 @@ const { studioError, referralChannelPattern, referralIdPattern } = require('./st
 const defaultEndpoint = 'https://approverbot-backend.titanteam.org/mcp/technical/';
 const unavailable = 'ApproverBot тимчасово недоступний. Спробуйте ще раз.';
 const maxResponseBytes = 2 * 1024 * 1024;
+const catalogCacheMs = 10 * 60 * 1000;
 const approverAgent = new https.Agent({ keepAlive: true, lookup: lookupWithPublicFallback });
 
 function requestApprover(url, { method, headers, signal, body }) {
@@ -58,6 +59,9 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
   let sessionId;
   let initialization;
   let discovery;
+  let catalogRequest;
+  let refreshCatalogAt = 0;
+  let titles = new Map();
   let id = 0;
 
   async function rpc(method, params, notification = false) {
@@ -128,6 +132,41 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
     return discovery;
   }
 
+  async function loadTitles() {
+    if (!(await tools()).some(tool => tool.name === 'dataset_catalog')) return;
+    const updated = new Map();
+    let cursor;
+    // The catalog contains at most 1,000 channels and can have empty intermediate pages.
+    for (let page = 0; page < 10; page++) {
+      const result = await call('dataset_catalog', { limit: 100, ...(cursor && { after_chat_id: cursor }) });
+      for (const { chat_id: id, title } of result.channels) {
+        if (channels.has(id) && typeof title === 'string' && title.trim()) updated.set(id, title.trim());
+      }
+      const next = result.channels_next_after_id;
+      if (!next) {
+        titles = updated;
+        return;
+      }
+      if (typeof next !== 'string' || !referralChannelPattern.test(next) || next === cursor) return;
+      cursor = next;
+    }
+  }
+
+  async function listChannels() {
+    if (!configured) return [];
+    if (Date.now() >= refreshCatalogAt) {
+      catalogRequest ??= loadTitles().then(() => {
+        refreshCatalogAt = Date.now() + catalogCacheMs;
+      }).catch(() => {
+        // A temporary catalog error must not block link lookup with saved channel names.
+        refreshCatalogAt = Date.now() + 60_000;
+      }).finally(() => { catalogRequest = undefined; });
+      await catalogRequest;
+    }
+    return [...channels].map(([id, name]) => ({ id, name: titles.get(id) ?? name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'uk', { sensitivity: 'base', numeric: true }));
+  }
+
   function item(row, chatId) {
     if (row?.chat_id !== chatId || typeof row.referral_link_id !== 'string' || !referralIdPattern.test(row.referral_link_id)) {
       throw studioError(503, 'ApproverBot повернув некоректні дані посилання.');
@@ -139,7 +178,7 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
 
   return {
     configured,
-    channels: [...channels].map(([id, name]) => ({ id, name })),
+    listChannels,
     allows: chatId => channels.has(chatId),
     close: () => lifetime.abort(),
     async check() {

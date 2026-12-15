@@ -74,7 +74,9 @@ function createApproverSettings({ database, secret, createClient = createApprove
     let channels;
     try { channels = await candidate.check(); }
     finally { candidate.close(); }
-    const doc = { encryptedKey: seal(key), channels: [...channels], channelIds: ids.join('\n') };
+    const savedNames = new Map(previous?.channels);
+    const entries = [...channels].map(([id, name]) => [id, name === id ? savedNames.get(id) ?? id : name]);
+    const doc = { encryptedKey: seal(key), channels: entries, channelIds: ids.join('\n') };
     try {
       if (!previous) await collection().insertOne({ ...filter, ...doc });
       else {

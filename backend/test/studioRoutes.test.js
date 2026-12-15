@@ -65,9 +65,14 @@ async function mockApprover(endpoint, request) {
   else if (rpc.method === 'tools/list') result = { tools: [
     { name: 'referral_links_list', inputSchema: { properties: { q: { type: 'string' } } } },
     { name: 'referral_link_get' },
-    ...(authorization === 'Bearer ' + approverKey ? [{ name: 'mcp_capabilities_get' }] : []),
+    ...(authorization === 'Bearer ' + approverKey ? [{ name: 'mcp_capabilities_get' }, { name: 'dataset_catalog' }] : []),
   ] };
   else if (rpc.params.name === 'mcp_capabilities_get') result = { structuredContent: { channels: [referralChannel] } };
+  else if (rpc.params.name === 'dataset_catalog') {
+    result = { structuredContent: rpc.params.arguments.after_chat_id === '-100456'
+      ? { channels: [{ chat_id: referralChannel, title: 'Cat Casino' }], channels_next_after_id: null }
+      : { channels: [{ chat_id: '-100456', title: 'CAT VIP' }], channels_next_after_id: '-100456' } };
+  }
   else {
     assert.equal(rpc.params.arguments.chat_id, referralChannel);
     referralRequests.push(rpc.params);
@@ -207,6 +212,46 @@ test('only a superadmin can configure the encrypted ApproverBot key, which can b
   const lastCall = approverRequests.length;
   assert.equal((await search()).status, 409);
   assert.equal(approverRequests.length, lastCall);
+});
+
+test('referral picker resolves titles across pages, shares lookups and keeps only configured channels', async () => {
+  const auth = await login();
+  await approverSettings.save({ key: approverKey });
+  const list = () => request('/api/studio/referrals/channels', { auth });
+  const [first, second] = await Promise.all([list(), list()]);
+  assert.deepEqual(first.data, { configured: true, channels: [{ id: referralChannel, name: 'Cat Casino' }] });
+  assert.deepEqual(second.data, first.data);
+  const calls = approverRequests.length;
+  assert.deepEqual((await list()).data, first.data);
+  assert.equal(approverRequests.length, calls);
+  assert.equal((await approverSettings.getClient()).allows('-100456'), false);
+
+  const settings = mongoose.connection.db.collection('integrationSettings');
+  await settings.updateOne({ _id: 'approver' }, { $set: { channels: [
+    [referralChannel, 'Cat Casino'], ['-100456', 'CAT VIP'],
+  ] } });
+  await approverSettings.save({ key: nextApproverKey, channelIds: referralChannel });
+  assert.deepEqual((await list()).data, first.data);
+});
+
+test('referral picker keeps saved names when catalog titles are hidden or the catalog fails', async () => {
+  const channels = new Map([['-100456', 'CAT VIP'], [referralChannel, 'Cat Casino']]);
+  for (const fail of [false, true]) {
+    const client = createApproverReferrals({ key: approverKey, channels, endpoint: 'https://approver.example.test/',
+      fetcher: async (url, request) => {
+        const rpc = JSON.parse(request.body);
+        if (rpc.params?.name !== 'dataset_catalog') return mockApprover(url, request);
+        if (fail) return new Response(null, { status: 503 });
+        return Response.json({ id: rpc.id, result: { structuredContent: {
+          channels: [{ chat_id: referralChannel, title: null }], channels_next_after_id: null,
+        } } });
+      } });
+    try {
+      assert.deepEqual(await client.listChannels(), [
+        { id: referralChannel, name: 'Cat Casino' }, { id: '-100456', name: 'CAT VIP' },
+      ]);
+    } finally { client.close(); }
+  }
 });
 
 test('ApproverBot HTTPS transport uses the fallback resolver and rejects redirects', async t => {
