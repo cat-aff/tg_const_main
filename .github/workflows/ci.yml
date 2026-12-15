@@ -24,6 +24,22 @@ jobs:
         working-directory: backend
         run: node -e "require('mongodb-memory-server').MongoBinary.getPath({ version:'7.0.14' }).catch(error => { console.error(error); process.exitCode = 1; })"
       - run: npm --prefix backend test
+      - run: node backend/scripts/migrationInventory.js
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-go/go.mod
+          cache-dependency-path: backend-go/go.sum
+      - name: Check Go migration and build the private rewards service
+        working-directory: backend-go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          go build -race -o build/rewards ./cmd/rewards
+      - name: Run both reward engines against a disposable MongoDB
+        env:
+          GORACE: halt_on_error=1
+        run: node --test backend/test/goRewards.test.js
 
   frontend:
     runs-on: ubuntu-latest

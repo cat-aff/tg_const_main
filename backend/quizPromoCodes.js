@@ -1,7 +1,17 @@
+const { goRewards } = require('./goRewards');
 const { PromoCode } = require('./models');
 const { availableQuizVoucher } = require('./quizVoucherStock');
 
 async function claimQuizPromoCode(botId, quizId, userId) {
+  if (goRewards?.enabled(botId)) {
+    try {
+      return await goRewards.claimQuizPromoCode(botId, quizId, userId);
+    } catch {
+      // The completion may already be recorded. Reconcile against the same
+      // allocationKey below, including when Go committed but the reply was lost.
+      console.warn('Go quiz claim unavailable, reconciling with MongoDB');
+    }
+  }
   await PromoCode.init();
   const assigned = { botId, quizId, activated: true, activatedBy: userId };
   const existing = await PromoCode.findOne(assigned).select('code').lean();
