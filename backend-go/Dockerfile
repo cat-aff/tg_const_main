@@ -9,7 +9,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /bin/brandbot ./cmd/api && \
     CGO_ENABLED=0 go build -trimpath -o /bin/snapshot ./cmd/snapshot
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg wget && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg fonts-dejavu-core wget && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/backend
 COPY --from=build /bin/brandbot /bin/bootstrap /bin/snapshot /usr/local/bin/
 RUN mkdir -p uploads backups

@@ -70,7 +70,7 @@ STUDIO_DISPOSABLE_MONGO=1 SNAPSHOT_DISPOSABLE_MONGO=1 GIVEAWAYS_TEST_VIDEO=1 \
 go test -count=1 -race -cover ./...
 ```
 
-Окремо на локальній копії з тестовими токенами можна перевірити компіляцію блоків і кнопок обох форматів командою `BRANDBOT_CHECK_CLONE=1 go test -count=1 -run TestSnapshotWorkers -v ./internal/polling`. Відео розіграшів створює Go з FFmpeg у форматі 1080×1920, 225 кадрів за 7,5 секунди. Вигляд шрифтів і графіки відрізняється від попереднього рендерера.
+Окремо на локальній копії з тестовими токенами можна перевірити компіляцію блоків і кнопок обох форматів командою `BRANDBOT_CHECK_CLONE=1 go test -count=1 -run TestSnapshotWorkers -v ./internal/polling`. Відео розіграшів створює Go з FFmpeg у форматі 1080×1920, 225 кадрів за 7,5 секунди. Образ встановлює `fonts-dejavu-core`, якому відповідає Arial у попередньому контейнері Canvas. Для того ж вигляду на Linux потрібні DejaVu Sans і DejaVu Sans Bold у `/usr/share/fonts/truetype/dejavu`. За їх відсутності локальний запуск використовує вбудовані шрифти Go.
 
 ## Перевірка сумісності з Node.js
 

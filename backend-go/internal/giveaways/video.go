@@ -2,7 +2,6 @@ package giveaways
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -14,9 +13,6 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/opentype"
-	"golang.org/x/image/math/fixed"
 )
 
 const (
@@ -30,7 +26,7 @@ const (
 
 type renderer struct {
 	background, frame *image.RGBA
-	palette           map[string]color.Color
+	palette           map[string]color.RGBA
 	faces             map[int]font.Face
 	participants      []participant
 	uploads           string
@@ -42,18 +38,11 @@ func parseColor(hex string) color.RGBA {
 }
 
 func newRenderer(dir string, g *giveaway) (*renderer, error) {
-	parsed, err := opentype.Parse(gobold.TTF)
-	if err != nil {
-		return nil, err
-	}
 	bounds := image.Rect(0, 0, width, height)
-	v := &renderer{background: image.NewRGBA(bounds), frame: image.NewRGBA(bounds), palette: map[string]color.Color{}, faces: map[int]font.Face{}, participants: g.Participants, uploads: dir}
-	for _, size := range []int{30, 40, 48, 55} {
-		face, err := opentype.NewFace(parsed, &opentype.FaceOptions{Size: float64(size), DPI: 72})
-		if err != nil {
-			return nil, err
-		}
-		v.faces[size] = face
+	v := &renderer{background: image.NewRGBA(bounds), frame: image.NewRGBA(bounds), palette: map[string]color.RGBA{}, faces: map[int]font.Face{}, participants: g.Participants, uploads: dir}
+	if err := v.loadFaces(); err != nil {
+		v.close()
+		return nil, err
 	}
 	for key, fallback := range defaults {
 		raw := g.Palette[key]
@@ -68,139 +57,79 @@ func newRenderer(dir string, g *giveaway) (*renderer, error) {
 		x := (width - int(math.Ceil(float64(w)*scale))) / 2
 		y := (height - int(math.Ceil(float64(h)*scale))) / 2
 		xdraw.BiLinear.Scale(v.background, image.Rect(x, y, width-x, height-y), bg, bg.Bounds(), draw.Src, nil)
-		draw.Draw(v.background, bounds, image.NewUniform(color.RGBA{0, 0, 0, 85}), image.Point{}, draw.Over)
+		draw.Draw(v.background, bounds, image.NewUniform(color.RGBA{0, 0, 0, 76}), image.Point{}, draw.Over)
 	} else {
-		fill(v.background, bounds, v.palette["backgroundColor"])
+		gradient(v.background, v.palette["backgroundColor"], .9, false)
 	}
 	return v, nil
 }
 
-func fill(dst draw.Image, area image.Rectangle, c color.Color) {
-	draw.Draw(dst, area, image.NewUniform(c), image.Point{}, draw.Src)
-}
-func (v *renderer) label(target draw.Image, text string, size, y int, c color.Color) {
-	face := v.faces[size]
-	d := font.Drawer{Dst: target, Src: image.NewUniform(c), Face: face}
-	textRunes := []rune(text)
-	if len(textRunes) > 80 {
-		text = string(textRunes[:80])
-	}
-	if d.MeasureString(text).Ceil() > 790 {
-		for len(textRunes) > 0 && d.MeasureString(text).Ceil() > 790 {
-			textRunes = textRunes[:min(80, len(textRunes))-1]
-			text = string(textRunes) + "…"
-		}
-	}
-	d.Dot = fixed.P((width-d.MeasureString(text).Ceil())/2, y)
-	d.DrawString(text)
-}
-
-// Modular indexing avoids allocating 25 copies of a large audience per frame.
+// The old animation started at the fifth copy of the list and stopped
+// halfway through 25 copies. Work in slot coordinates without duplicating data.
 func slotPosition(target, count, frame int) float64 {
 	u := min(1.0, float64(frame)/spinFrames)
-	return float64(target+count*7) - float64(min(count*7, 70))*math.Pow(1-u, 3)
+	start := 5*count + 1
+	distance := 12*count + target - start
+	return float64(start) + float64(distance)*(1-math.Pow(1-u, 3))
 }
 
 func (v *renderer) spin(target, frame int) {
 	copy(v.frame.Pix, v.background.Pix)
-	fill(v.frame, image.Rect(88, 640, 992, 1280), color.RGBA{10, 10, 19, 255})
+	overlay(v.frame, image.Rect(88, 640, 992, 1280), color.RGBA{A: 178})
 	slots := v.frame.SubImage(image.Rect(108, 660, 972, 1260)).(*image.RGBA)
 	pos := slotPosition(target, len(v.participants), frame)
 	center := int(math.Floor(pos))
 	offset := int(math.Round((pos - float64(center)) * 200))
 	for i := -1; i <= 2; i++ {
-		p := v.participants[(center+i)%len(v.participants)]
+		index := (center + i) % len(v.participants)
+		p := v.participants[index]
 		y := 860 + i*200 - offset
-		bg := color.Color(color.RGBA{28, 29, 44, 255})
+		rect := image.Rect(108, y, 972, y+200)
+		if !rect.Overlaps(slots.Bounds()) {
+			continue
+		}
+		winner := i == 0 && index == target && frame*100 >= 85*spinFrames
 		fg := v.palette["participantColor"]
 		size := 40
-		if i == 0 && center%len(v.participants) == target && frame >= spinFrames-2 {
-			bg, fg, size = v.palette["winnerColor"], v.palette["winnerTextColor"], 55
+		if winner {
+			highlight := v.palette["winnerColor"]
+			mask := image.NewAlpha(rect.Inset(-32))
+			draw.Draw(mask, rect.Inset(-3), image.White, image.Point{}, draw.Src)
+			draw.Draw(mask, rect.Inset(3), image.Transparent, image.Point{}, draw.Src)
+			blur(mask, 10)
+			draw.DrawMask(slots, mask.Rect, image.NewUniform(highlight), image.Point{}, mask, mask.Rect.Min, draw.Over)
+			overlay(slots, rect.Inset(-3), highlight)
+			fg, size = v.palette["winnerTextColor"], 55
+		} else {
+			alpha := uint8(13)
+			if i == 0 && frame < spinFrames {
+				alpha = 26
+			}
+			overlay(slots, rect, color.Alpha{A: alpha})
+			for _, line := range []image.Rectangle{
+				image.Rect(107, y-1, 973, y+1), image.Rect(107, y+199, 973, y+201),
+				image.Rect(107, y, 109, y+200), image.Rect(971, y, 973, y+200),
+			} {
+				overlay(slots, line, color.White)
+			}
 		}
-		fill(slots, image.Rect(108, y, 972, y+200), color.White)
-		fill(slots, image.Rect(110, y+2, 970, y+198), bg)
 		name := p.name()
-		v.label(slots, name, size, y+105, fg)
+		v.label(slots, name, size, y+115, fg, winner)
 		sub := p.Project
 		if p.Username != "" && name != "@"+p.Username {
 			sub = "@" + p.Username
 		}
-		v.label(slots, sub, 30, y+155, fg)
+		v.label(slots, sub, 30, y+150, parseColor("#cccccc"), winner)
 	}
-	for i := range 32 {
-		fill(v.frame, image.Rect(540-i, 642+i, 541+i, 643+i), v.palette["winnerColor"])
-		fill(v.frame, image.Rect(540-i, 1278-i, 541+i, 1279-i), v.palette["winnerColor"])
-	}
-}
-
-func rounded(dst draw.Image, rect image.Rectangle, r int, c color.Color) {
-	fill(dst, image.Rect(rect.Min.X, rect.Min.Y+r, rect.Max.X, rect.Max.Y-r), c)
-	for i := range r {
-		margin := r - int(math.Sqrt(float64(r*r-(r-i)*(r-i))))
-		for _, y := range []int{rect.Min.Y + i, rect.Max.Y - i - 1} {
-			fill(dst, image.Rect(rect.Min.X+margin, y, rect.Max.X-margin, y+1), c)
+	for _, sign := range []float64{-1, 1} {
+		triangle := func(c color.Color, extra float64) {
+			tip := 960 + sign*(315+extra)
+			base := 960 + sign*(285-extra*.7)
+			half := 30 + extra*1.7
+			polygon(v.frame, c, [2]float64{540, tip}, [2]float64{540 - half, base}, [2]float64{540 + half, base})
 		}
-	}
-}
-
-func (v *renderer) card(p prize, w Person, place int, picture image.Image) *image.RGBA {
-	area := image.Rect(108, 480, 972, 1440)
-	card := image.NewRGBA(area)
-	rounded(card, area, 32, color.White)
-	rounded(card, area.Inset(5), 27, v.palette["cardColor"])
-	y := height/2 - 55
-	if w.Username != "" {
-		y -= 45
-	}
-	if w.Project != "" {
-		y -= 45
-	}
-	if picture != nil {
-		y -= 165
-	}
-	v.label(card, fmt.Sprintf("%s (%d место)", p.Name, place), 48, y, color.White)
-	y += 120
-	v.label(card, fmt.Sprintf("ID: %d", w.User), 55, y, color.White)
-	if w.Username != "" {
-		y += 90
-		v.label(card, "@"+w.Username, 40, y, color.White)
-	}
-	if w.Project != "" {
-		y += 90
-		v.label(card, w.Project, 30, y, color.White)
-	}
-	if picture != nil {
-		w, h := picture.Bounds().Dx(), picture.Bounds().Dy()
-		scale := min(1.0, 600.0/float64(w), 280.0/float64(h))
-		dx, dy := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
-		x := (width - dx) / 2
-		rect := image.Rect(x, y+60, x+dx, y+60+dy)
-		fill(card, rect.Inset(-3), color.White)
-		xdraw.BiLinear.Scale(card, rect, picture, picture.Bounds(), draw.Over, nil)
-	}
-	return card
-}
-
-func (v *renderer) reveal(card *image.RGBA, frame int) {
-	copy(v.frame.Pix, v.background.Pix)
-	if frame < 15 {
-		scale := 0.8 + 0.2*float64(frame)/15
-		dx, dy := int(432*scale), int(480*scale)
-		dest := image.Rect(540-dx, 960-dy, 540+dx, 960+dy)
-		mask := image.NewUniform(color.Alpha{A: uint8(frame * 17)})
-		xdraw.BiLinear.Scale(v.frame, dest, card, card.Bounds(), draw.Over, &xdraw.Options{SrcMask: mask})
-	} else {
-		draw.Draw(v.frame, card.Bounds(), card, card.Bounds().Min, draw.Over)
-	}
-	if frame < 9 {
-		return
-	}
-	for i := range 64 {
-		age := frame - 9
-		x := 100 + (i*137)%880 + int(math.Sin(float64(i*9+age)*.14)*42)
-		y := 180 - (i*211)%650 + age*(15+i%13)
-		c := []color.Color{v.palette["winnerColor"], color.White, color.RGBA{250, 92, 155, 255}}[i%3]
-		fill(v.frame, image.Rect(x, y, x+8, y+16), c)
+		triangle(color.Black, 2.1)
+		triangle(v.palette["winnerColor"], -2.1)
 	}
 }
 
@@ -215,11 +144,7 @@ func renderVideo(ctx context.Context, dir string, g *giveaway) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer func() {
-		for _, face := range v.faces {
-			face.Close()
-		}
-	}()
+	defer v.close()
 	f, err := os.CreateTemp(dir, ".roulette-*.mp4")
 	if err != nil {
 		return "", err
@@ -232,7 +157,7 @@ func renderVideo(ctx context.Context, dir string, g *giveaway) (string, error) {
 			os.Remove(path)
 		}
 	}()
-	cmd := exec.CommandContext(ctx, executable, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1080x1920", "-framerate", "30", "-i", "pipe:0", "-an", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", path)
+	cmd := exec.CommandContext(ctx, executable, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1080x1920", "-framerate", "30", "-i", "pipe:0", "-an", "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", path)
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
 		return "", err

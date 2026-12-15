@@ -86,11 +86,7 @@ func TestFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		for _, face := range v.faces {
-			face.Close()
-		}
-	}()
+	defer v.close()
 	for _, count := range []int{1, 2, 100, maxParticipants} {
 		for i := range count {
 			if int(slotPosition(i, count, spinFrames))%count != i {
