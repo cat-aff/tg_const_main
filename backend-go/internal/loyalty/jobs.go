@@ -64,7 +64,7 @@ func (s *Service) latest(w http.ResponseWriter, r *http.Request) {
 func (s *Service) checkOne(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("userId"), 10, 64)
 	if err != nil || id <= 0 {
-		web.Error(w, 400, "Invalid user")
+		web.Error(w, 400, "Некорректный пользователь.")
 		return
 	}
 	req := rewards.Check{BotID: r.PathValue("botId")}

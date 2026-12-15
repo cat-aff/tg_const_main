@@ -77,10 +77,10 @@ function interpolate(message, values = {}) {
   return message.replace(/\{(\w+)\}/g, (placeholder, key) => Object.hasOwn(values, key) ? String(values[key]) : placeholder);
 }
 
-export function t(message, values) {
+export function t(message, values, target = language) {
   if (typeof message !== 'string' || !message.trim()) return message;
   const key = message.trim();
-  const catalog = languages[language].messages;
+  const catalog = languages[target].messages;
   const text = Object.hasOwn(catalog, key) ? catalog[key] : key;
   return message.replace(key, () => interpolate(text, values));
 }
@@ -89,8 +89,8 @@ export function messageError(message, values) {
   return Object.assign(new Error(interpolate(message, values)), { messageKey: message, values });
 }
 
-export function errorText(error) {
-  return t(error.messageKey || error.message, error.values);
+export function errorText(error, target) {
+  return t(error.messageKey || error.message, error.values, target);
 }
 
 export function eventTitle(title) {

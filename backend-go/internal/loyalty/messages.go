@@ -187,7 +187,7 @@ func (s *Service) resend(w http.ResponseWriter, r *http.Request) {
 	opts := options.Find().SetSort(bson.M{"activatedAt": -1}).SetProjection(bson.M{"code": 1, "period": 1, "activatedAt": 1, "activatedBy": 1, "_id": 0})
 	cur, err := s.db.Collection("loyaltypromocodes").Find(ctx, filter, opts)
 	if err != nil {
-		web.Error(w, 500, "Не вдалося завантажити промокоди.")
+		web.Error(w, 500, "Не удалось загрузить промокоды.")
 		return
 	}
 	defer cur.Close(ctx)
@@ -197,7 +197,7 @@ func (s *Service) resend(w http.ResponseWriter, r *http.Request) {
 	for cur.Next(ctx) {
 		var row bson.M
 		if err := cur.Decode(&row); err != nil {
-			web.Error(w, 500, "Не вдалося завантажити промокоди.")
+			web.Error(w, 500, "Не удалось загрузить промокоды.")
 			return
 		}
 		id := web.Int(row["activatedBy"])
@@ -209,7 +209,7 @@ func (s *Service) resend(w http.ResponseWriter, r *http.Request) {
 		total++
 	}
 	if cur.Err() != nil {
-		web.Error(w, 500, "Не вдалося завантажити промокоди.")
+		web.Error(w, 500, "Не удалось загрузить промокоды.")
 		return
 	}
 	sent := 0
@@ -222,12 +222,12 @@ func (s *Service) resend(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.tg.Enabled {
-			web.Error(w, 503, "Відправлення в Telegram вимкнено.")
+			web.Error(w, 503, "Отправка в Telegram отключена.")
 			return
 		}
 		names, err := s.resendNames(ctx, bot, ids)
 		if err != nil {
-			web.Error(w, 500, "Не вдалося завантажити користувачів.")
+			web.Error(w, 500, "Не удалось загрузить пользователей.")
 			return
 		}
 		message = "Повторная отправка сообщений завершена"

@@ -92,11 +92,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		}
 		if actor.Account.ID.IsZero() {
 			s.setCookie(w, "", time.Unix(0, 0))
-			web.JSON(w, 401, bson.M{"error": "Увійдіть в адмінпанель.", "code": "AUTH_REQUIRED"})
+			web.JSON(w, 401, bson.M{"error": "Войдите в админпанель.", "code": "AUTH_REQUIRED"})
 			return
 		}
 		if !authPath && actor.Account.Temporary {
-			web.JSON(w, 403, bson.M{"error": "Спочатку змініть тимчасовий пароль.", "code": "PASSWORD_CHANGE_REQUIRED"})
+			web.JSON(w, 403, bson.M{"error": "Сначала измените временный пароль.", "code": "PASSWORD_CHANGE_REQUIRED"})
 			return
 		}
 		if invalidOrigin {
@@ -104,7 +104,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if mutation && subtle.ConstantTimeCompare([]byte(actor.Token), []byte(r.Header.Get("X-CSRF-Token"))) != 1 {
-			web.JSON(w, 403, bson.M{"error": "Оновіть сторінку та повторіть дію.", "code": "CSRF_REJECTED"})
+			web.JSON(w, 403, bson.M{"error": "Обновите страницу и повторите действие.", "code": "CSRF_REJECTED"})
 			return
 		}
 		if strings.HasPrefix(path, "/uploads/") {
@@ -115,7 +115,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 }
 
 func originError(w http.ResponseWriter) {
-	web.JSON(w, 403, bson.M{"error": "Недозволене джерело запиту.", "code": "ORIGIN_REJECTED"})
+	web.JSON(w, 403, bson.M{"error": "Недопустимый источник запроса.", "code": "ORIGIN_REJECTED"})
 }
 
 func authError(w http.ResponseWriter, err error) {
@@ -124,8 +124,8 @@ func authError(w http.ResponseWriter, err error) {
 	case errors.As(err, &fail):
 		web.Error(w, fail.status, fail.message)
 	case mongo.IsDuplicateKeyError(err):
-		web.Error(w, 409, "Цей логін уже використовується.")
+		web.Error(w, 409, "Этот логин уже используется.")
 	default:
-		web.Error(w, 503, "Сервіс авторизації тимчасово недоступний.")
+		web.Error(w, 503, "Сервис авторизации временно недоступен.")
 	}
 }

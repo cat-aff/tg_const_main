@@ -204,8 +204,8 @@ func TestStudioMongo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer book.Close()
-	rows, err := book.GetRows("Vouchers")
-	if err != nil || len(rows) != 4 || rows[0][3] != "Prior issuance" {
+	rows, err := book.GetRows("Ваучеры")
+	if err != nil || len(rows) != 4 || rows[0][3] != "Выдавался ранее" {
 		t.Fatal(err, rows)
 	}
 	if web.Int(payload(t, send(mux, "DELETE", quiz, ""))["deleted"]) != 2 {

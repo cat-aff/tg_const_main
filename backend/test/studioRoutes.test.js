@@ -201,7 +201,7 @@ test('only a superadmin can configure the encrypted ApproverBot key, which can b
   assert.equal((await configure({ key: 'rejected-key' })).status, 422);
   const unavailable = await configure({ key: 'offline-key' });
   assert.equal(unavailable.status, 503);
-  assert.equal(unavailable.data.error, 'ApproverBot тимчасово недоступний. Спробуйте ще раз.');
+  assert.equal(unavailable.data.error, 'ApproverBot временно недоступен. Попробуйте ещё раз.');
   assert.equal((await configure({ key: nextApproverKey })).status, 422);
   assert.equal((await search()).status, 200);
   assert.equal(approverRequests.at(-1), 'Bearer ' + approverKey);
@@ -595,12 +595,14 @@ test('Studio rejects invalid publication with its block ID and leaves the live s
   const auth = await login();
   const { data } = await request(botPath, { auth });
   const blocks = data.bot.blocks;
+  blocks[0].title = 'Мій блок $&';
   blocks[0].buttons[0].target = '';
   const saved = await request(botPath + '/draft', { auth, method: 'PUT', body: { revision: 0, blocks } });
   assert.equal(saved.status, 200);
   const rejected = await request(botPath + '/publish', { auth, method: 'POST', body: { revision: 1 } });
   assert.equal(rejected.status, 422);
   assert.equal(rejected.data.blockId, 'start');
+  assert.equal(rejected.data.error, 'Укажите текст и действие кнопки в блоке «Мій блок $&».');
   assert.deepEqual((await Bot.findOne({ id: 'bot' }).lean()).editorState, scenario());
   assert.equal(restarts.length, 0);
 });

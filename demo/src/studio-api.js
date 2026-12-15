@@ -1,6 +1,11 @@
+import { languages } from './i18n.js';
+
+// API messages are Russian. Recover existing translation keys only for server errors.
+const errorKeys = new Map(Object.entries(languages.ru.messages).map(([key, text]) => [text, key]));
+
 class StudioRequestError extends Error {
   constructor(status, body) {
-    super(typeof body?.error === 'string' ? body.error : 'Не вдалося виконати запит до сервера.');
+    super(typeof body?.error === 'string' ? (errorKeys.get(body.error) ?? body.error) : 'Не вдалося виконати запит до сервера.');
     this.status = status;
     this.blockId = body?.blockId;
     this.code = body?.code;

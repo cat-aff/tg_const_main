@@ -44,10 +44,10 @@ function createStudioReferralLinks({ Bot, database, getApprover, now = Date.now,
 
   async function reference(binding, approver = undefined) {
     approver ??= await getApprover();
-    if (!approver) throw studioError(409, 'Підключення до ApproverBot ще не налаштовано.');
-    if (!approver.allows(binding.chatId)) throw studioError(403, 'Цей канал ApproverBot недоступний.');
+    if (!approver) throw studioError(409, 'Подключение к ApproverBot ещё не настроено.');
+    if (!approver.allows(binding.chatId)) throw studioError(403, 'Этот канал ApproverBot недоступен.');
     if (typeof binding.linkId !== 'string' || !referralIdPattern.test(binding.linkId)) {
-      throw studioError(400, 'Некоректний ID посилання.');
+      throw studioError(400, 'Некорректный ID ссылки.');
     }
     const cached = await urls().findOne({ _id: referenceKey(binding) });
     let item;
@@ -59,7 +59,7 @@ function createStudioReferralLinks({ Bot, database, getApprover, now = Date.now,
         item = cached;
       }
     }
-    if (!item?.url) throw studioError(422, 'У ApproverBot немає чинної адреси для цього посилання.');
+    if (!item?.url) throw studioError(422, 'В ApproverBot нет действующего адреса для этой ссылки.');
     return { url: item.url, name: item.name };
   }
 
@@ -79,18 +79,18 @@ function createStudioReferralLinks({ Bot, database, getApprover, now = Date.now,
         try {
           if (!references.has(ref)) {
             approver ??= await getApprover();
-            if (!approver) throw studioError(409, 'Підключення до ApproverBot ще не налаштовано.');
+            if (!approver) throw studioError(409, 'Подключение к ApproverBot ещё не настроено.');
             references.set(ref, await reference(route, approver));
           }
           selected = references.get(ref);
         } catch (error) {
-          throw studioError(error.status || 503, error.status ? error.message : 'Не вдалося перевірити посилання ApproverBot.', block.id);
+          throw studioError(error.status || 503, error.status ? error.message : 'Не удалось проверить ссылку ApproverBot.', block.id);
         }
         if (!buildReferralUrl(selected.url, parameters, replace)) {
-          throw studioError(422, 'Перевірте параметри реферального посилання.', block.id);
+          throw studioError(422, 'Проверьте параметры реферальной ссылки.', block.id);
         }
         const identity = routeIdentity(route);
-        if (used.has(identity)) throw studioError(422, 'Кнопки в блоці мають однаковий ID.', block.id);
+        if (used.has(identity)) throw studioError(422, 'В блоке есть кнопки с одинаковым ID.', block.id);
         used.add(identity);
         const key = old.get(identity) ?? randomUUID().replaceAll('-', '');
         routes.push({ ...route, key });

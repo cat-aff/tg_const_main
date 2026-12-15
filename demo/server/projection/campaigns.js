@@ -11,7 +11,7 @@ export function mapLoyalty(row) {
     requires: channel?.isRequired === true,
     channel: text(channel?.channelId || channel?.channelUsername),
     channelTitle: text(channel?.channelTitle),
-    missing: text(channel?.notSubscribedMessage) || 'Для участі підпишіться на канал.',
+    missing: text(channel?.notSubscribedMessage) || 'Для участия подпишитесь на канал.',
     auto: false,
     nextCheckAt: 0,
     rewards: Object.fromEntries(periodKeys.map(key => [periodLabels[key], {

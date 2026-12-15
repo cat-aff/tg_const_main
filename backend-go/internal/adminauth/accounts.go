@@ -44,8 +44,8 @@ func (e failure) Error() string { return e.message }
 var (
 	loginPattern   = regexp.MustCompile(`^(?:[a-z0-9][a-z0-9._-]{2,63}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63})$`)
 	hashPattern    = regexp.MustCompile(`^scrypt-v1\$([a-f0-9]{32})\$([a-f0-9]{128})$`)
-	badLogin       = failure{401, "Невірний логін або пароль."}
-	alreadyCreated = failure{409, "Перший обліковий запис уже створено. Скористайтеся входом."}
+	badLogin       = failure{401, "Неверный логин или пароль."}
+	alreadyCreated = failure{409, "Первая учётная запись уже создана. Войдите в систему."}
 	// Each scrypt operation uses 32 MiB. Bound peak memory across login and admin work.
 	derivations = make(chan struct{}, 2)
 )
@@ -78,7 +78,7 @@ func derive(password, salt string) ([]byte, error) {
 
 func hashPassword(password string) (string, error) {
 	if !passwordOK(password) {
-		return "", failure{400, "Пароль має містити від 12 до 128 символів."}
+		return "", failure{400, "Пароль должен содержать от 12 до 128 символов."}
 	}
 	salt := hex.EncodeToString(randomBytes(16))
 	key, err := derive(password, salt)
@@ -102,13 +102,13 @@ func newAccount(login, name, role, password string) (account, error) {
 	login = normalize(login)
 	name = strings.TrimSpace(name)
 	if login == "" {
-		return account{}, failure{400, "Вкажіть email або логін із 3–64 латинських літер, цифр, крапок, дефісів чи підкреслень."}
+		return account{}, failure{400, "Укажите email или логин из 3–64 латинских букв, цифр, точек, дефисов или подчёркиваний."}
 	}
 	if name == "" || len(utf16.Encode([]rune(name))) > 100 {
-		return account{}, failure{400, "Вкажіть ім’я до 100 символів."}
+		return account{}, failure{400, "Укажите имя до 100 символов."}
 	}
 	if role != "admin" && role != "superadmin" {
-		return account{}, failure{400, "Невідома роль."}
+		return account{}, failure{400, "Неизвестная роль."}
 	}
 	hash, err := hashPassword(password)
 	if err != nil {
@@ -133,20 +133,20 @@ func Bootstrap(ctx context.Context, db *mongo.Database, login, name, password st
 	}
 	a.ID, _ = bson.ObjectIDFromHex("000000000000000000000001")
 	if err := ensureAccounts(ctx, db); err != nil {
-		return errors.New("Не вдалося створити індекс адміністраторів.")
+		return errors.New("Не удалось создать индекс администраторов.")
 	}
 	accounts := db.Collection("adminaccounts")
 	if err := accounts.FindOne(ctx, bson.M{}).Err(); err == nil {
 		return alreadyCreated
 	} else if !errors.Is(err, mongo.ErrNoDocuments) {
-		return errors.New("Не вдалося перевірити облікові записи.")
+		return errors.New("Не удалось проверить учётные записи.")
 	}
 	_, err = accounts.InsertOne(ctx, a)
 	if mongo.IsDuplicateKeyError(err) {
 		return alreadyCreated
 	}
 	if err != nil {
-		return errors.New("Не вдалося створити обліковий запис.")
+		return errors.New("Не удалось создать учётную запись.")
 	}
 	return nil
 }

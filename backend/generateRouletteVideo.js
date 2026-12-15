@@ -337,14 +337,6 @@ function drawHorizontalRoulette(ctx, width, height, time, duration, allParticipa
   // Применяем easing: от начальной позиции к финальной
   const scrollOffset = initialScrollOffset + easeOut * (finalScrollOffset - initialScrollOffset);
   
-  // Проверяем, что в конце прокрутки правильный участник в центре
-  if (progress > 0.99) {
-    const finalStartIdx = Math.floor(scrollOffset / slotHeight);
-    const centerParticipant = allParticipantsList[(finalStartIdx + centerSlotIndex) % allParticipantsList.length];
-    const isCorrect = centerParticipant && centerParticipant.userId === targetWinner.userId;
-    console.log(`✅ [ROULETTE] Финальная проверка: centerParticipant.userId=${centerParticipant?.userId}, target=${targetWinner.userId}, правильный=${isCorrect ? '✅' : '❌'}`);
-  }
-  
   // Рисуем рамку для рулетки
   const rouletteY = centerY - (visibleSlots * slotHeight) / 2;
   const rouletteX = centerX - slotWidth / 2;
@@ -379,15 +371,11 @@ function drawHorizontalRoulette(ctx, width, height, time, duration, allParticipa
                            isInCenter &&
                            (progress >= 0.85 || isPaused); // В конце прокрутки или во время паузы
       
-      // Логируем для отладки в последних кадрах (только один раз)
-      if (progress > 0.95 && isInCenter && participant && Math.abs(progress - 0.95) < 0.01) {
-        const matches = participant.userId === targetWinner.userId;
-        console.log(`🎯 [ROULETTE] Финальный центральный слот: userId=${participant.userId}, target=${targetWinner.userId}, совпадение=${matches ? '✅' : '❌'}`);
-        if (!matches) {
-          console.error(`❌ [ROULETTE] ОШИБКА: В центре не тот победитель! Ожидался ${targetWinner.userId}, получен ${participant.userId}`);
-        }
+      // До остановки в центре ещё может быть другой участник.
+      if (isPaused && isInCenter && !isTargetWinner) {
+        console.error('❌ [ROULETTE] После остановки в центре нет ожидаемого победителя.');
       }
-      
+
       // Цвета из палитры
       const winnerColor = colorPalette.winnerColor || '#ffd700';
       const winnerTextColor = colorPalette.winnerTextColor || '#000000';

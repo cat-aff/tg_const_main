@@ -15,7 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-var tooMany = problem{400, "Too many giveaway participants"}
+var tooMany = problem{400, "Список участников слишком большой."}
 
 func parseCSV(text string) ([]participant, error) {
 	text = strings.TrimPrefix(text, "\uFEFF")
@@ -65,7 +65,7 @@ func parseCSV(text string) ([]participant, error) {
 		entries = append(entries, member)
 	}
 	if len(entries) == 0 {
-		return nil, problem{400, "No valid giveaway participants"}
+		return nil, problem{400, "В CSV нет действительных участников."}
 	}
 	return entries, nil
 }
@@ -91,11 +91,11 @@ func (s *service) importCSV(r *http.Request, g *giveaway) (doc, error) {
 	}
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		return nil, problem{400, "No file uploaded"}
+		return nil, problem{400, "Файл не загружен."}
 	}
 	defer file.Close()
 	if header.Size > 4<<20 {
-		return nil, problem{400, "File too large"}
+		return nil, problem{400, "Файл слишком большой."}
 	}
 	raw, err := io.ReadAll(file)
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *service) editParticipant(r *http.Request, g *giveaway) (doc, error) {
 	remove := data["remove"] == true
 	id, err := strconv.ParseUint(r.PathValue("userId"), 10, 53)
 	if err != nil || id == 0 || !remove && (!ok || weight < 0 || weight > maxSafe) {
-		return nil, problem{400, "Invalid giveaway participant"}
+		return nil, problem{400, "Некорректные данные участника розыгрыша."}
 	}
 	if g.draft() {
 		for i, p := range g.Participants {
@@ -179,7 +179,7 @@ func (s *service) editParticipant(r *http.Request, g *giveaway) (doc, error) {
 			return s.save(r.Context(), g)
 		}
 	}
-	return nil, problem{404, "Giveaway participant not found"}
+	return nil, problem{404, "Участник розыгрыша не найден."}
 }
 
 func (g *giveaway) removeUnavailable() {

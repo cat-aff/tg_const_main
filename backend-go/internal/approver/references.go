@@ -81,7 +81,7 @@ func (s *Service) reference(ctx context.Context, c *client, b binding) (referenc
 		return reference{}, notAllowed
 	}
 	if !linkPattern.MatchString(b.ID) {
-		return reference{}, failure(400, "Некоректний ID посилання.")
+		return reference{}, failure(400, "Некорректный ID ссылки.")
 	}
 	saved, err := s.cachedURL(ctx, b)
 	if err != nil {
@@ -100,7 +100,7 @@ func resolve(saved reference, fetch func() (reference, error)) (reference, error
 		}
 	}
 	if saved.URL == "" {
-		return reference{}, failure(422, "У ApproverBot немає чинної адреси для цього посилання.")
+		return reference{}, failure(422, "В ApproverBot нет действующего адреса для этой ссылки.")
 	}
 	return saved, nil
 }
@@ -157,7 +157,7 @@ func prepare(origin, botID string, blocks, previous []any, lookup func(binding) 
 			route := doc{"blockId": id, "buttonId": button["id"], "chatId": b.Chat, "linkId": b.ID, "parameters": cfg["parameters"], "replace": cfg["replace"] == true}
 			identity := b.identity(route)
 			if used[identity] {
-				return nil, &studio.Error{Status: 422, Message: "Кнопки в блоці мають однаковий ID.", BlockID: id}
+				return nil, &studio.Error{Status: 422, Message: "В блоке есть кнопки с одинаковым ID.", BlockID: id}
 			}
 			used[identity] = true
 			selected, found := references[b]
@@ -166,7 +166,7 @@ func prepare(origin, botID string, blocks, previous []any, lookup func(binding) 
 				if err != nil {
 					var e *studio.Error
 					if !errors.As(err, &e) {
-						e = failure(503, "Не вдалося перевірити посилання ApproverBot.")
+						e = failure(503, "Не удалось проверить ссылку ApproverBot.")
 					}
 					return nil, &studio.Error{Status: e.Status, Message: e.Message, BlockID: id}
 				}
@@ -174,7 +174,7 @@ func prepare(origin, botID string, blocks, previous []any, lookup func(binding) 
 				references[b] = saved
 			}
 			if destination(selected.URL, route) == "" {
-				return nil, &studio.Error{Status: 422, Message: "Перевірте параметри реферального посилання.", BlockID: id}
+				return nil, &studio.Error{Status: 422, Message: "Проверьте параметры реферальной ссылки.", BlockID: id}
 			}
 			key := old[identity]
 			if !keyPattern32.MatchString(key) {

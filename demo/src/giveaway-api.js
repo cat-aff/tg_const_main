@@ -1,3 +1,5 @@
+import { languages } from './i18n.js';
+
 const pathFor = (botId, giveawayId) => '/giveaways/' + encodeURIComponent(botId) +
   (giveawayId === undefined ? '' : '/' + encodeURIComponent(giveawayId));
 
@@ -66,6 +68,12 @@ const serverMessages = {
   'Invalid giveaway channels': 'Вкажіть @ім’я або ID каналу через кому.',
   'No winners selected. Please select winners first.': 'Для відео й публікації вкажіть назву та заповніть усі призові місця.',
 };
+
+// Support legacy English errors and the Russian API during the migration.
+for (const key of Object.values(serverMessages)) {
+  serverMessages[key] = key;
+  serverMessages[languages.ru.messages[key]] = key;
+}
 
 export function createGiveawayApi(sendRequest) {
   async function request(path, options) {

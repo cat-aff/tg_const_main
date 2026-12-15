@@ -61,7 +61,7 @@ func (s *service) upload(w http.ResponseWriter, r *http.Request) {
 		suffix = ""
 	}
 	if err := os.MkdirAll(s.dir, 0750); err != nil {
-		web.Error(w, 500, "Upload failed")
+		web.Error(w, 500, "Не удалось загрузить файл.")
 		return
 	}
 	// The editor also recognizes this legacy filename format.
@@ -69,14 +69,14 @@ func (s *service) upload(w http.ResponseWriter, r *http.Request) {
 	path := filepath.Join(s.dir, name)
 	out, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
-		web.Error(w, 500, "Upload failed")
+		web.Error(w, 500, "Не удалось загрузить файл.")
 		return
 	}
 	_, err = io.Copy(out, src)
 	closeErr := out.Close()
 	if err != nil || closeErr != nil {
 		os.Remove(path)
-		web.Error(w, 500, "Upload failed")
+		web.Error(w, 500, "Не удалось загрузить файл.")
 		return
 	}
 	web.JSON(w, 200, bson.M{"success": true, "file": bson.M{"filename": name, "originalname": f.Filename, "mimetype": typ, "size": f.Size, "path": "/uploads/" + name}})

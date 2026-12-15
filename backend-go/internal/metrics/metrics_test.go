@@ -58,7 +58,7 @@ func TestDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer book.Close()
-	if cell, _ := book.GetCellValue("Test", "A2"); cell != "Test Data" {
+	if cell, _ := book.GetCellValue("Проверка", "A2"); cell != "Тестовые данные" {
 		t.Fatal(cell)
 	}
 	payload := `{"blocks":[{"id":42,"message":"Квіз, «тест»","questions":[{}]}],"stats":{"42":{"totalAttempts":1,"successfulCompletions":1,"userAttempts":[{"userId":42,"userName":"=1+1","success":true,"answers":[{"selectedAnswer":"a,b","isCorrect":true}]}]}},"promoCodesStats":{"42":{"promoCodesList":[{"code":"ABC","protected":true}]}}}`

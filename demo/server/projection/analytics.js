@@ -21,7 +21,7 @@ export function mapPerson(row) {
 function quizAnswers(row, block) {
   return list(row.answers).map((answer, index) => {
     const position = Number.isInteger(answer.questionIndex) ? answer.questionIndex : index;
-    return { question: block?.questions[position]?.text || 'Запитання ' + (position + 1),
+    return { question: block?.questions[position]?.text || 'Вопрос ' + (position + 1),
       answer: text(answer.answer), correct: answer.isCorrect === true };
   });
 }
@@ -39,7 +39,7 @@ export function mapAttempt(row, { type, person, block, voucher = '' }) {
     duration: count(row.completionTime),
     when: documentTime(row, row.completedAt),
     code: text(row.promoCode) || (success ? voucher : ''),
-    answers: quiz ? quizAnswers(row, block) : [{ question: block?.text || 'Вікторина',
+    answers: quiz ? quizAnswers(row, block) : [{ question: block?.text || 'Викторина',
       answer: text(row.userAnswer), correct: success }],
   };
 }

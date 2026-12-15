@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Gift, Plus } from 'lucide-react';
 import { date } from './data';
+import { giveawayCopy } from './bot-copy.js';
 import { createGiveawayApi } from './giveaway-api';
 import { errorText, t } from './i18n';
 import { matchesSearch } from './list-search';
@@ -91,7 +92,7 @@ export default function LiveGiveaways({ bots, bot, setBot, notify, request = stu
           bot={bot} id={selected._id} notify={notify} changed={updateRow} removed={reload} />}
       </div>}
     {creating && botId && <NewGiveaway close={() => setCreating(false)} create={name =>
-      api.create(botId, { name, prizes: [{ name: t('Головний приз'), placeStart: 1, placeEnd: 1 }] })}
+      api.create(botId, { name, prizes: [{ name: giveawayCopy.firstPrize, placeStart: 1, placeEnd: 1 }] })}
       created={created} />}
   </>;
 }

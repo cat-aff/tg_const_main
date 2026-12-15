@@ -75,7 +75,7 @@ func respondError(w http.ResponseWriter, err error) {
 	if mongo.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
 		status = 504
 	}
-	web.Error(w, status, "Не вдалося завантажити ваучери.")
+	web.Error(w, status, "Не удалось загрузить ваучеры.")
 }
 
 var identifier = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
@@ -97,7 +97,7 @@ func (s service) loyaltyPool(bot, period string) pool {
 }
 
 func (s service) findBot(ctx context.Context, key string, details bool) (doc, error) {
-	missing := failure{404, "Бота не знайдено."}
+	missing := failure{404, "Бот не найден."}
 	if !identifier.MatchString(key) {
 		return nil, missing
 	}
@@ -127,7 +127,7 @@ func (s service) config(ctx context.Context, bot string) (doc, error) {
 func (s service) pool(r *http.Request) (pool, error) {
 	bot, kind, key := r.PathValue("botId"), r.PathValue("kind"), r.PathValue("scope")
 	if !identifier.MatchString(key) || kind != "quiz" && kind != "trivia" && kind != "loyalty" {
-		return pool{}, failure{400, "Некоректний запас ваучерів."}
+		return pool{}, failure{400, "Некорректный запас ваучеров."}
 	}
 	row, err := s.findBot(r.Context(), bot, kind != "loyalty")
 	if err != nil {
@@ -144,7 +144,7 @@ func (s service) pool(r *http.Request) (pool, error) {
 	} else if studio.InteractiveBlock(row, key)["type"] == kind {
 		return s.quizPool(bot, key), nil
 	}
-	return pool{}, failure{404, "Запас ваучерів не знайдено."}
+	return pool{}, failure{404, "Запас ваучеров не найден."}
 }
 func (s service) scoped(fn func(*http.Request, pool) (any, error)) endpoint {
 	return func(r *http.Request) (any, error) {

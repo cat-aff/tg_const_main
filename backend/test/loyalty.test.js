@@ -123,10 +123,11 @@ test('Studio configures a custom period without replacing legacy settings, then 
   assert.equal(await LoyaltyPromoCode.countDocuments({ activated: true, period: periodId }), 1);
   assert.equal(await LoyaltyPromoCode.countDocuments({ activated: true, period: '1m' }), 0);
   const csv = await buildLoyaltyCsv(models, 'b');
-  assert(csv.includes(periodId + ' PromoCode'));
+  assert(csv.includes(periodId + ' Промокод'));
   assert(csv.includes('"' + periodId + '-0"'));
   assert(csv.includes('"\'=fixture"'));
   assert(csv.includes('"Updated reward"'));
+  assert(csv.includes('"Единица времени"'));
 });
 test('empty stock does not mark a reward; later refill recovers stale true flags', async () => {
   const u = await user(1, { loyaltyRewards: { '1m': true } });

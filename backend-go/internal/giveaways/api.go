@@ -32,11 +32,11 @@ type problem struct {
 func (p problem) Error() string { return p.message }
 
 var (
-	missing        = problem{404, "Giveaway not found"}
-	busy           = problem{409, "Giveaway publication is already in progress"}
-	sent           = problem{409, "Giveaway results have already been sent"}
-	invalid        = problem{400, "Invalid giveaway"}
-	invalidWinners = problem{400, "No winners selected. Please select winners first."}
+	missing        = problem{404, "Розыгрыш не найден."}
+	busy           = problem{409, "Розыгрыш уже публикуется."}
+	sent           = problem{409, "Результаты розыгрыша уже отправлены."}
+	invalid        = problem{400, "Некорректные данные розыгрыша."}
+	invalidWinners = problem{400, "Укажите название и заполните все призовые места, чтобы создать видео или опубликовать результаты."}
 )
 
 type action func(*http.Request, *giveaway) (doc, error)
@@ -86,7 +86,7 @@ func (s *service) handle(fn action) http.HandlerFunc {
 					return
 				}
 				if err != nil {
-					web.Error(w, 503, "Failed to get giveaway")
+					web.Error(w, 503, "Не удалось загрузить розыгрыш.")
 					return
 				}
 				g.normalize()
@@ -98,7 +98,7 @@ func (s *service) handle(fn action) http.HandlerFunc {
 			if errors.As(err, &failure) {
 				web.Error(w, failure.code, failure.message)
 			} else {
-				web.Error(w, 503, "Failed to update giveaway")
+				web.Error(w, 503, "Не удалось обновить розыгрыш.")
 			}
 			return
 		}
@@ -132,7 +132,7 @@ func (s *service) remove(r *http.Request, g *giveaway) (doc, error) {
 		return nil, err
 	}
 	if result.DeletedCount == 0 {
-		return nil, problem{409, "Only draft giveaways can be deleted"}
+		return nil, problem{409, "Можно удалять только черновики розыгрышей."}
 	}
 	return doc{}, nil
 }
@@ -144,7 +144,7 @@ func (s *service) create(r *http.Request, g *giveaway) (doc, error) {
 	}
 	err = s.db.Collection("bots").FindOne(r.Context(), doc{"id": g.BotID}, options.FindOne().SetProjection(doc{"_id": 1})).Err()
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, problem{404, "Bot not found"}
+		return nil, problem{404, "Бот не найден."}
 	}
 	if err != nil {
 		return nil, err

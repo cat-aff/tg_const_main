@@ -21,7 +21,7 @@ function dateRange({ start, end }) {
   const first = parse(start);
   const last = parse(end);
   if (!Number.isFinite(first) || !Number.isFinite(last) || last < first || last - first > 365 * DAY_MS) {
-    throw studioError(400, 'Некоректний період статистики.');
+    throw studioError(400, 'Некорректный период статистики.');
   }
   return { $gte: new Date(first), $lt: new Date(last + DAY_MS) };
 }
@@ -129,7 +129,7 @@ function createAdminReportRouter({ User, DailyUserActivity, BlockStats, ButtonSt
     const page = Number(req.query.page ?? 1);
     const range = dateRange(req.query);
     if (typeof search !== 'string' || search.length > 120 || typeof source !== 'string' || source.length > 120 ||
-        !Number.isSafeInteger(page) || page < 1 || page > 10000) throw studioError(400, 'Некоректний фільтр.');
+        !Number.isSafeInteger(page) || page < 1 || page > 10000) throw studioError(400, 'Некорректный фильтр.');
     const term = search.trim().replace(/^@/, '');
     const filter = { botId, ...memberScope(req.query) };
     if (term) {
@@ -171,7 +171,7 @@ function createAdminReportRouter({ User, DailyUserActivity, BlockStats, ButtonSt
 
   router.get('/:botId/paths/:userId', route(async (req, res) => {
     const { botId, userId } = req.params;
-    if (!/^\d+$/.test(userId) || !Number.isSafeInteger(Number(userId))) throw studioError(400, 'Некоректний користувач.');
+    if (!/^\d+$/.test(userId) || !Number.isSafeInteger(Number(userId))) throw studioError(400, 'Некорректный пользователь.');
     const query = { botId, userId: Number(userId), timestamp: dateRange(req.query) };
     const rows = await UserNavigationPath.find(query).select('sessionId timestamp action blockName blockId buttonText buttonId')
       .sort({ timestamp: -1, _id: -1 }).limit(101).maxTimeMS(QUERY_MS).lean();
@@ -184,7 +184,7 @@ function createAdminReportRouter({ User, DailyUserActivity, BlockStats, ButtonSt
   router.use((error, req, res, next) => {
     if (error.status && error.status < 500) return res.status(error.status).json({ error: error.message });
     console.error('Admin report request failed:', req.route?.path, error.name, error.code);
-    res.status(error.code === 50 ? 504 : 503).json({ error: 'Не вдалося завантажити статистику.' });
+    res.status(error.code === 50 ? 504 : 503).json({ error: 'Не удалось загрузить статистику.' });
   });
   return router;
 }

@@ -21,7 +21,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	route := func(path string, super bool, handler endpoint) {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			if super && !IsSuperadmin(r) {
-				web.Error(w, 403, "Керування доступом доступне лише суперадміністратору.")
+				web.Error(w, 403, "Только суперадминистратор может управлять доступом.")
 				return
 			}
 			var data body
@@ -29,9 +29,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 				if err := web.Decode(r, &data, 4096); err != nil {
 					var tooLarge *http.MaxBytesError
 					if errors.As(err, &tooLarge) {
-						web.Error(w, 413, "Запит завеликий.")
+						web.Error(w, 413, "Слишком большой запрос.")
 					} else {
-						web.Error(w, 400, "Потрібен JSON-об’єкт зі змінами доступу.")
+						web.Error(w, 400, "Требуется JSON-объект с изменениями доступа.")
 					}
 					return
 				}
@@ -64,7 +64,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 func (s *Service) login(w http.ResponseWriter, r *http.Request, data body) error {
 	if !s.limiter.allow(w, r) {
-		return failure{429, "Забагато спроб входу. Повторіть через 15 хвилин."}
+		return failure{429, "Слишком много попыток входа. Повторите через 15 минут."}
 	}
 	var a account
 	accounts := s.db.Collection("adminaccounts")
@@ -97,15 +97,15 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request, data body) error
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request, data body) error {
 	next, prev := data.text("newPassword"), data.text("currentPassword")
 	if !passwordOK(next) {
-		return failure{400, "Пароль має містити від 12 до 128 символів."}
+		return failure{400, "Пароль должен содержать от 12 до 128 символов."}
 	}
 	if prev == next {
-		return failure{400, "Новий пароль має відрізнятися від поточного."}
+		return failure{400, "Новый пароль должен отличаться от текущего."}
 	}
 	a := current(r).Account
 	accounts := s.db.Collection("adminaccounts")
 	filter := bson.M{"_id": a.ID, "sessionVersion": a.Version, "isActive": true}
-	revoked := failure{401, "Сесію відкликано. Увійдіть знову."}
+	revoked := failure{401, "Сеанс завершён. Войдите снова."}
 	err := accounts.FindOne(r.Context(), filter).Decode(&a)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return revoked
@@ -114,7 +114,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request, data bo
 		return err
 	}
 	if !verify(prev, a.Hash) {
-		return failure{400, "Поточний пароль невірний."}
+		return failure{400, "Неверный текущий пароль."}
 	}
 	hash, err := hashPassword(next)
 	if err != nil {
@@ -155,7 +155,7 @@ func (s *Service) mutate(r *http.Request, fn func(bson.ObjectID, *mongo.Collecti
 		return err
 	}
 	if p.Account.Role != "superadmin" || p.Account.Temporary {
-		return failure{403, "Право керувати доступом відкликано."}
+		return failure{403, "Право управлять доступом отозвано."}
 	}
 	return fn(p.Account.ID, s.db.Collection("adminaccounts"))
 }
@@ -182,7 +182,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, data body) erro
 	return err
 }
 
-var invalidID = failure{400, "Невірний ID користувача."}
+var invalidID = failure{400, "Неверный ID пользователя."}
 
 func (s *Service) reset(w http.ResponseWriter, r *http.Request, data body) error {
 	id, err := bson.ObjectIDFromHex(r.PathValue("id"))
@@ -204,18 +204,18 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, data body) error
 	changes := bson.M{}
 	if role, ok := data["role"]; ok {
 		if role != "admin" && role != "superadmin" {
-			return failure{400, "Невідома роль."}
+			return failure{400, "Неизвестная роль."}
 		}
 		changes["role"] = role
 	}
 	if active, ok := data["isActive"]; ok {
 		if _, valid := active.(bool); !valid {
-			return failure{400, "Невірний стан доступу."}
+			return failure{400, "Неверный статус доступа."}
 		}
 		changes["isActive"] = active
 	}
 	if len(changes) == 0 {
-		return failure{400, "Немає змін доступу."}
+		return failure{400, "Нет изменений доступа."}
 	}
 	return s.update(w, r, id, changes)
 }
@@ -225,10 +225,10 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, id bson.ObjectI
 	err := s.mutate(r, func(actor bson.ObjectID, c *mongo.Collection) error {
 		if actor == id {
 			if changes["passwordHash"] != nil {
-				return failure{409, "Власний пароль змініть через меню профілю."}
+				return failure{409, "Измените свой пароль через меню профиля."}
 			}
 			if changes["role"] == "admin" || changes["isActive"] == false {
-				return failure{409, "Не можна відкликати власний доступ або понизити власну роль."}
+				return failure{409, "Нельзя отозвать собственный доступ или понизить свою роль."}
 			}
 		}
 		// The actor is an active superadmin and cannot revoke themself.
@@ -237,7 +237,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, id bson.ObjectI
 		return c.FindOneAndUpdate(r.Context(), bson.M{"_id": id}, bson.M{"$set": changes, "$inc": bson.M{"sessionVersion": 1}}, options.FindOneAndUpdate().SetReturnDocument(options.After)).Decode(&a)
 	})
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		return failure{404, "Користувача не знайдено."}
+		return failure{404, "Пользователь не найден."}
 	}
 	if err == nil {
 		web.JSON(w, 200, bson.M{"user": a})

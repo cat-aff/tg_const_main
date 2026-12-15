@@ -55,11 +55,11 @@ func (s *Service) export(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("botId")
 	csv, err := s.loyaltyCSV(ctx, id)
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		web.Error(w, 404, "Бота не знайдено.")
+		web.Error(w, 404, "Бот не найден.")
 		return
 	}
 	if err != nil {
-		web.Error(w, 503, "Не вдалося створити звіт")
+		web.Error(w, 503, "Не удалось создать отчёт")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -133,9 +133,9 @@ func (s *Service) loyaltyCSV(ctx context.Context, id string) (string, error) {
 	ids := orderedPeriods(all)
 	var out strings.Builder
 	out.WriteString("\ufeff")
-	header := []any{"User ID", "Username", "First Name", "Last Name", "Subscribed At", "First Subscribed At", "Is Subscribed"}
+	header := []any{"ID пользователя", "Имя пользователя", "Имя", "Фамилия", "Дата подписки", "Дата первой подписки", "Подписан"}
 	for _, period := range ids {
-		header = append(header, period+" Reward", period+" PromoCode")
+		header = append(header, period+" Награда", period+" Промокод")
 	}
 	csvRow(&out, header...)
 	fields := bson.M{"userId": 1, "username": 1, "firstName": 1, "lastName": 1, "subscribedAt": 1, "firstSubscribedAt": 1, "isSubscribed": 1, "_id": 0}
@@ -161,7 +161,7 @@ func (s *Service) loyaltyCSV(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	out.WriteString("\r\n\r\n")
-	csvRow(&out, "Period", "Total Codes", "Available Codes", "Used Codes")
+	csvRow(&out, "Период", "Всего кодов", "Доступно кодов", "Выдано кодов")
 	for _, period := range ids {
 		row := counts[period]
 		total, used := web.Int(row["total"]), web.Int(row["used"])
@@ -169,12 +169,12 @@ func (s *Service) loyaltyCSV(ctx context.Context, id string) (string, error) {
 		csvRow(&out, period, total, total-used, used)
 	}
 	out.WriteString("\r\n\r\n")
-	csvRow(&out, "Period", "Enabled", "Message", "Name", "Amount", "Unit")
+	csvRow(&out, "Период", "Включён", "Сообщение", "Название", "Количество", "Единица времени")
 	for _, period := range ids {
 		p := web.Map(all[period])
 		d := web.Map(p["duration"])
 		out.WriteString("\r\n")
-		csvRow(&out, period, yes(p["enabled"]), p["message"], p["name"], d["amount"], d["unit"])
+		csvRow(&out, period, yes(p["enabled"]), p["message"], p["name"], d["amount"], plural[web.String(d["unit"])][0])
 	}
 	return out.String(), nil
 }

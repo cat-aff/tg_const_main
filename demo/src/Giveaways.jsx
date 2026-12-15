@@ -5,12 +5,13 @@ import { date, day, exportExcel, importCsv, uid } from './data';
 import { fillWinners, prizeSlots, setWinner } from './domain';
 import { MediaField } from './Media';
 import { matchesSearch } from './list-search.js';
+import { giveawayCopy } from './bot-copy.js';
 import { GiveawayVideo } from './GiveawayVideo';
 import { Button, Confirm, DataTable, Empty, Field, IconButton, Modal, PageHeader, PanelHeader, SearchField, SectionTabs, Status } from './ui';
 
 const colors = [['color','Фон'], ['textColor','Основний текст'], ['winnerColor','Ім’я переможця']];
 const tabs = [['details','Деталі'], ['participants','Учасники'], ['prizes','Призи'], ['winners','Переможці'], ['publication','Публікація']];
-const newPrize = (from, name = "Новий приз") => ({ id: uid(), name, from, to: from });
+const newPrize = (from, name = giveawayCopy.newPrize) => ({ id: uid(), name, from, to: from });
 const byId = people => [...new Map(people.map(person => [person.id, person])).values()];
 
 export default function Giveaways({ data, bots, selectedBot, change, notify }) {
@@ -171,7 +172,7 @@ export default function Giveaways({ data, bots, selectedBot, change, notify }) {
         const name = form.get('name').trim();
         if (!name) return;
         const next = { id, name, botId: form.get('bot'), description: '', channels: '', status: 'draft', when: day(0), participants: [],
-          prizes: [newPrize(1, "Головний приз")], winners: [], color: '#3159e8', textColor: '#ffffff', winnerColor: '#a4f5d6', background: null };
+          prizes: [newPrize(1, giveawayCopy.firstPrize)], winners: [], color: '#3159e8', textColor: '#ffffff', winnerColor: '#a4f5d6', background: null };
         change(state => ({ ...state, giveaways: [next, ...state.giveaways] }), "Створено розіграш · " + name);
         open(id); setListQuery(''); setCreate(false); notify("Чернетку створено");
       }}><div className="dialog-content stack tight"><Field label={t("Назва")}><input name="name" required autoFocus /></Field>

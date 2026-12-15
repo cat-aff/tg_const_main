@@ -5,7 +5,7 @@ const options = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 function validatePassword(password) {
   if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
-    throw Object.assign(new Error('Пароль має містити від 12 до 128 символів.'), { status: 400 });
+    throw Object.assign(new Error('Пароль должен содержать от 12 до 128 символов.'), { status: 400 });
   }
 }
 

@@ -24,7 +24,7 @@ func destinations(v any) ([]string, error) {
 	for _, value := range web.List(v) {
 		channel, ok := value.(string)
 		if !ok || !channelName.MatchString(channel) {
-			return nil, problem{400, "Invalid giveaway channels"}
+			return nil, problem{400, "Укажите @имена или ID каналов через запятую."}
 		}
 		if !seen[channel] {
 			targets = append(targets, channel)
@@ -32,7 +32,7 @@ func destinations(v any) ([]string, error) {
 		}
 	}
 	if len(targets) == 0 {
-		return nil, problem{400, "Invalid giveaway channels"}
+		return nil, problem{400, "Укажите @имена или ID каналов через запятую."}
 	}
 	return targets, nil
 }
@@ -76,7 +76,7 @@ func (g *giveaway) message(users map[int64]Person) string {
 
 func (s *service) publish(r *http.Request, g *giveaway) (doc, error) {
 	if g.Status == "completed" {
-		return nil, problem{409, "Giveaway is already published"}
+		return nil, problem{409, "Розыгрыш уже опубликован."}
 	}
 	data, err := web.Read(r)
 	if err != nil {
@@ -95,10 +95,10 @@ func (s *service) publish(r *http.Request, g *giveaway) (doc, error) {
 	var bot struct{ Token string }
 	err = s.db.Collection("bots").FindOne(r.Context(), doc{"id": g.BotID}, options.FindOne().SetProjection(doc{"token": 1})).Decode(&bot)
 	if err != nil || bot.Token == "" {
-		return nil, problem{404, "Bot not found or token missing"}
+		return nil, problem{404, "Бот не найден или не указан токен."}
 	}
 	if s.gateway == nil || !s.gateway.Enabled {
-		return nil, problem{503, "Telegram publishing disabled"}
+		return nil, problem{503, "Публикация в Telegram отключена."}
 	}
 	if !g.delivered() {
 		g.Description = web.String(data["description"])

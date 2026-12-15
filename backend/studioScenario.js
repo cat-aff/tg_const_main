@@ -15,7 +15,7 @@ function studioError(status, message, blockId) {
 }
 
 function invalid() {
-  throw studioError(422, 'Некоректні дані сценарію.');
+  throw studioError(422, 'Некорректные данные сценария.');
 }
 
 function record(value) {
@@ -74,7 +74,7 @@ function draftAsset(value) {
   const filename = asset.filename || filenameFromPath(asset.url);
   if (!filename && asset.unavailable === true) return { name, type, size, unavailable: true };
   if (typeof filename !== 'string' || !filePattern.test(filename)) {
-    throw studioError(422, 'Спочатку завантажте вкладення на сервер.');
+    throw studioError(422, 'Сначала загрузите вложение на сервер.');
   }
   return fileAsset(filename, name, type, size);
 }
@@ -179,7 +179,7 @@ function draftBlock(value) {
 
 function readDraft(value) {
   const body = record(value);
-  if (Buffer.byteLength(JSON.stringify(body)) > snapshotLimit) throw studioError(413, 'Сценарій завеликий.');
+  if (Buffer.byteLength(JSON.stringify(body)) > snapshotLimit) throw studioError(413, 'Сценарий слишком большой.');
   const blocks = array(body.blocks).map(draftBlock);
   if (new Set(blocks.map(block => block.id)).size !== blocks.length) invalid();
   const archivedCampaigns = Object.fromEntries(Object.entries(record(body.archivedCampaigns ?? {})).map(([id, entry]) => {

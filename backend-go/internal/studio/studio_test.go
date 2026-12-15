@@ -35,6 +35,14 @@ func sample(t *testing.T) doc {
 	}
 	return result
 }
+func TestRussianResultMessages(t *testing.T) {
+	if ResultMessage("trivia", "success", "Чудово! Завдання виконано.") != "Отлично! Задание выполнено." ||
+		ResultMessage("trivia", "failure", "Спробуй ще раз.") != "Попробуй ещё раз." ||
+		ResultMessage("quiz", "success", "Мій текст") != "Мій текст" {
+		t.Fatal("normalize only former automatic messages")
+	}
+}
+
 func TestLegacyProjectionPublicationAndArchive(t *testing.T) {
 	row := sample(t)
 	bot := Bot(row)

@@ -31,7 +31,7 @@ export function documentTime(row, ...values) {
 export function profile(row, personId) {
   const handle = text(row?.username).trim().replace(/^@/, '');
   const name = [text(row?.firstName), text(row?.lastName)].map(value => value.trim()).filter(Boolean).join(' ');
-  return { name: name || handle || 'Учасник ' + personId, handle };
+  return { name: name || handle || 'Участник ' + personId, handle };
 }
 
 export function archiveAsset(value, defaultType = '') {

@@ -75,21 +75,21 @@ func (s *service) uploadImage(r *http.Request, g *giveaway) (doc, error) {
 	if raw := r.PathValue("prizeIndex"); raw != "" {
 		index, err := strconv.Atoi(raw)
 		if err != nil || index < 0 {
-			return nil, problem{400, "Invalid prize index"}
+			return nil, problem{400, "Некорректный номер приза."}
 		}
 		if index >= len(g.Prizes) {
-			return nil, problem{404, fmt.Sprintf("Prize not found at index %d. Total prizes: %d", index, len(g.Prizes))}
+			return nil, problem{404, fmt.Sprintf("Нет приза с индексом %d. Всего призов: %d", index, len(g.Prizes))}
 		}
 		target = &g.Prizes[index].Image
 		sub, prefix, field = "prize_images", "prize_", "prizeImage"
 	}
 	file, header, err := r.FormFile(field)
 	if err != nil {
-		return nil, problem{400, "No image uploaded"}
+		return nil, problem{400, "Изображение не загружено."}
 	}
 	defer file.Close()
 	if header.Size > 10<<20 {
-		return nil, problem{400, "File too large"}
+		return nil, problem{400, "Файл слишком большой."}
 	}
 	kind, err := inspect(file)
 	if err != nil {
@@ -113,7 +113,7 @@ func (s *service) uploadImage(r *http.Request, g *giveaway) (doc, error) {
 	closeErr := out.Close()
 	if writeErr != nil || closeErr != nil {
 		root.Remove(rel)
-		return nil, problem{500, "Failed to upload image"}
+		return nil, problem{500, "Не удалось загрузить изображение."}
 	}
 	path := "uploads/" + sub + "/" + name
 	previous := *target

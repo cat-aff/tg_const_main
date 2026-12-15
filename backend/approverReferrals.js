@@ -3,7 +3,7 @@ const { lookupWithPublicFallback } = require('./providerDns');
 const { studioError, referralChannelPattern, referralIdPattern } = require('./studioScenario');
 
 const defaultEndpoint = 'https://approverbot-backend.titanteam.org/mcp/technical/';
-const unavailable = 'ApproverBot тимчасово недоступний. Спробуйте ще раз.';
+const unavailable = 'ApproverBot временно недоступен. Попробуйте ещё раз.';
 const maxResponseBytes = 2 * 1024 * 1024;
 const catalogCacheMs = 10 * 60 * 1000;
 const approverAgent = new https.Agent({ keepAlive: true, lookup: lookupWithPublicFallback });
@@ -79,23 +79,23 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
       lifetime.signal.throwIfAborted();
       throw studioError(503, unavailable);
     }
-    if ([401, 403].includes(response.status)) throw studioError(422, 'ApproverBot відхилив Bearer-ключ.');
+    if ([401, 403].includes(response.status)) throw studioError(422, 'ApproverBot отклонил Bearer-ключ.');
     if (!response.ok) throw studioError(response.status === 429 ? 429 : 503, unavailable);
     if (method === 'initialize') sessionId = response.headers.get('mcp-session-id');
     if (notification) return undefined;
     const reply = await response.json().catch(() => null);
     if (reply?.id !== requestId || !reply.result || reply.error) {
-      throw studioError(503, 'ApproverBot не повернув результат запиту.');
+      throw studioError(503, 'ApproverBot не вернул результат запроса.');
     }
     return reply.result;
   }
 
   function ready() {
-    if (!key) throw studioError(409, 'Підключення до ApproverBot ще не налаштовано.');
+    if (!key) throw studioError(409, 'Подключение к ApproverBot ещё не настроено.');
     initialization ??= (async () => {
       const result = await rpc('initialize', { protocolVersion: protocol, capabilities: {},
         clientInfo: { name: 'Brandbot', version: '1.0.0' } });
-      if (typeof result.protocolVersion !== 'string') throw studioError(503, 'ApproverBot не підтвердив протокол MCP.');
+      if (typeof result.protocolVersion !== 'string') throw studioError(503, 'ApproverBot не подтвердил протокол MCP.');
       protocol = result.protocolVersion;
       await rpc('notifications/initialized', {}, true);
     })().catch(error => {
@@ -112,16 +112,16 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
     if (result.isError) {
       let code;
       try { code = JSON.parse(result.content?.[0]?.text).code; } catch { /* Provider did not return a structured error. */ }
-      if (code === 'not_found') throw studioError(404, 'Реферальне посилання більше недоступне в ApproverBot.');
-      if (code === 'forbidden') throw studioError(403, 'Доступ до посилання ApproverBot обмежено.');
-      throw studioError(503, 'Не вдалося отримати посилання з ApproverBot.');
+      if (code === 'not_found') throw studioError(404, 'Реферальная ссылка больше недоступна в ApproverBot.');
+      if (code === 'forbidden') throw studioError(403, 'Доступ к ссылке ApproverBot ограничен.');
+      throw studioError(503, 'Не удалось получить ссылку из ApproverBot.');
     }
-    if (!result.structuredContent) throw studioError(503, 'ApproverBot повернув некоректні дані посилання.');
+    if (!result.structuredContent) throw studioError(503, 'ApproverBot вернул некорректные данные ссылки.');
     return result.structuredContent;
   }
 
   function requireChannel(chatId) {
-    if (!channels.has(chatId)) throw studioError(403, 'Цей канал ApproverBot недоступний.');
+    if (!channels.has(chatId)) throw studioError(403, 'Этот канал ApproverBot недоступен.');
   }
 
   function tools() {
@@ -169,7 +169,7 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
 
   function item(row, chatId) {
     if (row?.chat_id !== chatId || typeof row.referral_link_id !== 'string' || !referralIdPattern.test(row.referral_link_id)) {
-      throw studioError(503, 'ApproverBot повернув некоректні дані посилання.');
+      throw studioError(503, 'ApproverBot вернул некорректные данные ссылки.');
     }
     return { chatId, linkId: row.referral_link_id,
       name: String(row.name || row.description || row.referral_link_id).slice(0, 500),
@@ -184,20 +184,20 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
     async check() {
       const names = new Set((await tools()).map(tool => tool.name));
       if (!names.has('referral_links_list') || !names.has('referral_link_get')) {
-        throw studioError(422, 'Ключу потрібні права referral_links_list і referral_link_get.');
+        throw studioError(422, 'Ключу нужны права referral_links_list и referral_link_get.');
       }
       if (!names.has('mcp_capabilities_get')) {
-        if (!channels.size) throw studioError(422, 'Вкажіть ID каналів або надайте ключу право mcp_capabilities_get.');
+        if (!channels.size) throw studioError(422, 'Укажите ID каналов или предоставьте ключу право mcp_capabilities_get.');
         for (const chatId of channels.keys()) await call('referral_links_list', { chat_id: chatId, limit: 1 });
         return channels;
       }
       const result = await call('mcp_capabilities_get', {});
       const granted = new Set(Array.isArray(result.channels) ? result.channels.filter(id =>
         typeof id === 'string' && referralChannelPattern.test(id)) : []);
-      if (!granted.size) throw studioError(422, 'У ключа ApproverBot немає доступних каналів.');
+      if (!granted.size) throw studioError(422, 'У ключа ApproverBot нет доступных каналов.');
       if (!channels.size) return new Map([...granted].map(id => [id, id]));
       if ([...channels.keys()].some(id => !granted.has(id))) {
-        throw studioError(422, 'Ключ ApproverBot не має доступу до одного або кількох указаних каналів.');
+        throw studioError(422, 'У ключа ApproverBot нет доступа к одному или нескольким указанным каналам.');
       }
       return channels;
     },
@@ -205,7 +205,7 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
       requireChannel(chatId);
       if (typeof query !== 'string' || query.length > 200
         || (cursor !== undefined && (typeof cursor !== 'string' || !referralIdPattern.test(cursor)))) {
-        throw studioError(400, 'Некоректні параметри пошуку.');
+        throw studioError(400, 'Некорректные параметры поиска.');
       }
       const exactSearch = !query || Boolean((await tools()).find(tool => tool.name === 'referral_links_list')?.inputSchema?.properties?.q);
       const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -223,9 +223,9 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
     },
     async get(chatId, id) {
       requireChannel(chatId);
-      if (typeof id !== 'string' || !referralIdPattern.test(id)) throw studioError(400, 'Некоректний ID посилання.');
+      if (typeof id !== 'string' || !referralIdPattern.test(id)) throw studioError(400, 'Некорректный ID ссылки.');
       const link = item(await call('referral_link_get', { chat_id: chatId, referral_link_id: id }), chatId);
-      if (link.linkId !== id) throw studioError(503, 'ApproverBot повернув інше посилання.');
+      if (link.linkId !== id) throw studioError(503, 'ApproverBot вернул другую ссылку.');
       return link;
     },
   };

@@ -37,16 +37,16 @@ func (p pool) spreadsheet(ctx context.Context, file *excelize.File) error {
 		return err
 	}
 	defer cursor.Close(ctx)
-	if err = file.SetSheetName("Sheet1", "Vouchers"); err != nil {
+	if err = file.SetSheetName("Sheet1", "Ваучеры"); err != nil {
 		return err
 	}
-	stream, err := file.NewStreamWriter("Vouchers")
+	stream, err := file.NewStreamWriter("Ваучеры")
 	if err != nil {
 		return err
 	}
-	header := []any{"Code", "Issued", "Telegram ID"}
+	header := []any{"Код", "Выдан", "ID Telegram"}
 	if p.interactive {
-		header = append(header, "Prior issuance")
+		header = append(header, "Выдавался ранее")
 	}
 	if err = stream.SetRow("A1", header); err != nil {
 		return err

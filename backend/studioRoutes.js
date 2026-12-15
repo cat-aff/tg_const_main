@@ -17,7 +17,7 @@ function revisionFilter(doc, revision) {
 }
 
 function conflict() {
-  return studioError(409, 'Чернетку змінили в іншому сеансі. Оновіть конструктор.');
+  return studioError(409, 'Черновик изменён в другом сеансе. Обновите конструктор.');
 }
 
 async function verifyPublishedMedia(blocks, uploadsDir) {
@@ -26,7 +26,7 @@ async function verifyPublishedMedia(blocks, uploadsDir) {
     const assets = [...block.assets, ...block.questions.flatMap(question => question.assets)];
     for (const asset of assets) {
       if (!asset.filename || !await lstat(path.join(uploadsDir, asset.filename)).then(file => file.isFile(), () => false)) {
-        throw studioError(422, 'Вкладення недоступне. Завантажте його ще раз або приберіть перед публікацією.', block.id);
+        throw studioError(422, 'Вложение недоступно. Загрузите его ещё раз или удалите перед публикацией.', block.id);
       }
     }
   }
@@ -42,14 +42,14 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
 
   async function find(id) {
     const doc = await Bot.findOne({ id }).select(botFields).lean();
-    if (!doc) throw studioError(404, 'Бота не знайдено.');
+    if (!doc) throw studioError(404, 'Бот не найден.');
     return doc;
   }
 
   async function findForWrite(req) {
     const revision = req.body?.revision;
     if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) {
-      throw studioError(400, 'Потрібна поточна ревізія чернетки.');
+      throw studioError(400, 'Требуется текущая версия черновика.');
     }
     const doc = await find(req.params.id);
     if (studioRevision(doc) !== revision) throw conflict();
@@ -87,13 +87,13 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
 
   router.post('/referrals/search', route(async (req, res) => {
     const approver = await referrals?.getApprover();
-    if (!approver?.configured) throw studioError(409, 'Підключення до ApproverBot ще не налаштовано.');
+    if (!approver?.configured) throw studioError(409, 'Подключение к ApproverBot ещё не настроено.');
     const { chatId, q = '', cursor } = req.body ?? {};
     res.json(await approver.search(chatId, q, cursor));
   }));
 
   router.get('/referrals/reference', route(async (req, res) => {
-    if (!referrals) throw studioError(409, 'Підключення до ApproverBot ще не налаштовано.');
+    if (!referrals) throw studioError(409, 'Подключение к ApproverBot ещё не настроено.');
     res.json(await referrals.reference({ chatId: req.query.chatId, linkId: req.query.linkId }));
   }));
 
@@ -120,7 +120,10 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
     const { publishScenario } = await import('../demo/src/domain.js');
     let plan;
     try { plan = publishScenario(bot, Date.now()); }
-    catch (error) { throw studioError(422, error.message, error.blockId); }
+    catch (error) {
+      const { errorText } = await import('../demo/src/i18n.js');
+      throw studioError(422, errorText(error, 'ru'), error.blockId);
+    }
     await verifyPublishedMedia(plan.published, uploadsDir);
     const { published, legacyDirectIds } = preserveLegacyDirectLinks(bot, plan.published, !doc.editorState?.studio);
     const referralRoutes = referrals ? await referrals.prepare(doc.id, published, doc.editorState?.studio?.referralRoutes) : [];
@@ -141,7 +144,7 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
   router.use((error, req, res, next) => {
     if (error.status && error.status < 500) return res.status(error.status).json({ error: error.message, blockId: error.blockId });
     console.error('Studio API failed:', error.name);
-    res.status(503).json({ error: 'Сервіс конструктора тимчасово недоступний.' });
+    res.status(503).json({ error: 'Сервис конструктора временно недоступен.' });
   });
   return router;
 }

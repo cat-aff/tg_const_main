@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createStudioApi } from '../src/studio-api.js';
+import { errorText } from '../src/i18n.js';
+import { createGiveawayApi } from '../src/giveaway-api.js';
 
 const response = (body, status = 200) => Response.json(body, { status });
+
+test('giveaway errors remain translatable with both API versions', async () => {
+  for (const error of ['Розыгрыш не найден.', 'Giveaway not found']) {
+    const api = createStudioApi(async () => response({ error }, 404));
+    await assert.rejects(createGiveawayApi(api.request).load('bot', 'missing'), failure => {
+      assert.equal(errorText(failure, 'uk'), 'Розіграш не знайдено.');
+      assert.equal(errorText(failure, 'ru'), 'Розыгрыш не найден.');
+      assert.equal(errorText(failure, 'en'), 'Giveaway not found.');
+      return true;
+    });
+  }
+});
 
 test('the administration shares one CSRF session across login, settings and sign-out', async () => {
   const user = { id: 'account', name: 'Operator', role: 'admin' };

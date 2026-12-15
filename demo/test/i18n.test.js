@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { giveawayCopy } from '../src/bot-copy.js';
 import { date, number, periods, sources } from '../src/data.js';
 import { errorText, eventTitle, getLanguage, languages, messageError, setLanguage, subscribeLanguage, t } from '../src/i18n.js';
 
@@ -13,11 +14,15 @@ test('switching the interface language translates labels and formatting while pr
   try {
     setLanguage('uk');
     assert.equal(t(period), '1 хвилина');
+    assert.equal(giveawayCopy.firstPrize, 'Главный приз');
+    assert.equal(giveawayCopy.winners, 'Победители розыгрыша');
     assert.equal(t(source), 'Прямий перехід');
     assert.equal(errorText(error), 'Місце 2 вказано у кількох призах.');
 
     setLanguage('en');
     assert.equal(t(period), '1 minute');
+    assert.equal(giveawayCopy.newPrize, 'Новый приз');
+    assert.equal(giveawayCopy.places(2), 'Призовых мест: 2');
     assert.equal(t(source), 'Direct');
     assert.equal(periods[0], period);
     assert.equal(sources[0], source);

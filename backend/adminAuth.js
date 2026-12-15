@@ -13,14 +13,14 @@ function loginValue(value) {
   const username = /^[a-z0-9][a-z0-9._-]{2,63}$/.test(login);
   const email = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63}$/.test(login);
   if (login.length > 254 || (!username && !email)) {
-    throw error(400, 'Вкажіть email або логін із 3–64 латинських літер, цифр, крапок, дефісів чи підкреслень.');
+    throw error(400, 'Укажите email или логин из 3–64 латинских букв, цифр, точек, дефисов или подчёркиваний.');
   }
   return login;
 }
 
 function nameValue(value) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 100) {
-    throw error(400, 'Вкажіть ім’я до 100 символів.');
+    throw error(400, 'Укажите имя до 100 символов.');
   }
   return value.trim();
 }
@@ -35,7 +35,7 @@ async function createInitialSuperadmin(AdminAccount, input) {
   const login = loginValue(input.login);
   const name = nameValue(input.name);
   const passwordHash = await hashPassword(input.password);
-  if (await AdminAccount.exists({})) throw error(409, 'Перший обліковий запис уже створено. Скористайтеся входом.');
+  if (await AdminAccount.exists({})) throw error(409, 'Первая учётная запись уже создана. Войдите в систему.');
   // Fixed bootstrap ID also prevents two concurrent bootstrap commands.
   return AdminAccount.create({ _id: '000000000000000000000001', login, name,
     passwordHash, role: 'superadmin', isActive: true });
@@ -44,10 +44,10 @@ async function createInitialSuperadmin(AdminAccount, input) {
 function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
   secureCookies = process.env.NODE_ENV === 'production', loginLimit = 15 }) {
   if (typeof secret !== 'string' || secret.length < 32) {
-    throw new Error('AUTH_SESSION_SECRET має містити щонайменше 32 символи.');
+    throw new Error('AUTH_SESSION_SECRET должен содержать не менее 32 символов.');
   }
   const origins = new Set(allowedOrigins);
-  if (!origins.size || origins.has('*')) throw new Error('Вкажіть конкретні дозволені origin адмінпанелі.');
+  if (!origins.size || origins.has('*')) throw new Error('Укажите конкретные разрешённые источники (origin) админпанели.');
   const cookie = { httpOnly: true, sameSite: 'lax', secure: secureCookies, path: '/' };
   const router = express.Router();
   const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -76,7 +76,7 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
     if (!account) {
       if (req.session?.accountId) await destroy(req);
       res.clearCookie(COOKIE_NAME, cookie);
-      return res.status(401).json({ error: 'Увійдіть в адмінпанель.', code: 'AUTH_REQUIRED' });
+      return res.status(401).json({ error: 'Войдите в админпанель.', code: 'AUTH_REQUIRED' });
     }
     req.adminAccount = account;
     next();
@@ -84,7 +84,7 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
 
   function requireChangedPassword(req, res, next) {
     if (req.adminAccount.mustChangePassword) {
-      return res.status(403).json({ error: 'Спочатку змініть тимчасовий пароль.', code: 'PASSWORD_CHANGE_REQUIRED' });
+      return res.status(403).json({ error: 'Сначала измените временный пароль.', code: 'PASSWORD_CHANGE_REQUIRED' });
     }
     next();
   }
@@ -92,7 +92,7 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
   function mutationOrigin(req, res, next) {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
       (!origins.has(req.get('Origin')) || req.get('X-Requested-With') !== 'admin-ui')) {
-      return res.status(403).json({ error: 'Недозволене джерело запиту.', code: 'ORIGIN_REJECTED' });
+      return res.status(403).json({ error: 'Недопустимый источник запроса.', code: 'ORIGIN_REJECTED' });
     }
     next();
   }
@@ -103,7 +103,7 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
     const expected = req.session.csrfToken;
     if (typeof supplied !== 'string' || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(supplied) ||
       supplied.length !== expected.length || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
-      return res.status(403).json({ error: 'Оновіть сторінку та повторіть дію.', code: 'CSRF_REJECTED' });
+      return res.status(403).json({ error: 'Обновите страницу и повторите действие.', code: 'CSRF_REJECTED' });
     }
     next();
   }
@@ -123,16 +123,16 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
   router.use(express.json({ limit: '4kb' }));
   router.post('/login', express.json({ limit: '4kb' }), rateLimit({ windowMs: 15 * 60 * 1000,
     limit: loginLimit, standardHeaders: 'draft-7', legacyHeaders: false,
-    message: { error: 'Забагато спроб входу. Повторіть через 15 хвилин.' } }), wrap(async (req, res) => {
+    message: { error: 'Слишком много попыток входа. Повторите через 15 минут.' } }), wrap(async (req, res) => {
     let login;
     try { login = loginValue(req.body?.login); } catch { login = null; }
     const account = login ? await AdminAccount.findOne({ login }).select('+passwordHash +sessionVersion') : null;
     const valid = await verifyPassword(req.body?.password, account?.passwordHash || await dummyHash);
-    if (!valid || !account?.isActive) return res.status(401).json({ error: 'Невірний логін або пароль.' });
+    if (!valid || !account?.isActive) return res.status(401).json({ error: 'Неверный логин или пароль.' });
     // A concurrent reset/revocation must not create an authenticated session.
     const current = await AdminAccount.findOneAndUpdate({ _id: account._id, isActive: true,
       sessionVersion: account.sessionVersion }, { $set: { lastLoginAt: new Date() } }, { new: true }).select('+sessionVersion');
-    if (!current) return res.status(401).json({ error: 'Невірний логін або пароль.' });
+    if (!current) return res.status(401).json({ error: 'Неверный логин или пароль.' });
     res.json(await signIn(req, current));
   }));
   router.use(requireAuth);
@@ -143,32 +143,32 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
   }));
   router.post('/password', wrap(async (req, res) => {
     validatePassword(req.body?.newPassword);
-    if (req.body.newPassword === req.body.currentPassword) throw error(400, 'Новий пароль має відрізнятися від поточного.');
+    if (req.body.newPassword === req.body.currentPassword) throw error(400, 'Новый пароль должен отличаться от текущего.');
     const account = await AdminAccount.findById(req.adminAccount._id).select('+passwordHash');
-    if (!await verifyPassword(req.body.currentPassword, account.passwordHash)) throw error(400, 'Поточний пароль невірний.');
+    if (!await verifyPassword(req.body.currentPassword, account.passwordHash)) throw error(400, 'Неверный текущий пароль.');
     const passwordHash = await hashPassword(req.body.newPassword);
     const updated = await AdminAccount.findOneAndUpdate({ _id: account._id, isActive: true,
       sessionVersion: req.adminAccount.sessionVersion }, { $set: { passwordHash, mustChangePassword: false },
       $inc: { sessionVersion: 1 } }, { new: true }).select('+sessionVersion');
-    if (!updated) throw error(401, 'Сесію відкликано. Увійдіть знову.');
+    if (!updated) throw error(401, 'Сеанс завершён. Войдите снова.');
     res.json(await signIn(req, updated));
   }));
 
   const users = express.Router();
   users.use(express.json({ limit: '4kb' }));
   users.use((req, res, next) => req.adminAccount.role === 'superadmin' ? next() :
-    res.status(403).json({ error: 'Керування доступом доступне лише суперадміністратору.' }));
+    res.status(403).json({ error: 'Только суперадминистратор может управлять доступом.' }));
   async function currentSuper(req) {
     const actor = await accountForSession(req);
-    if (actor?.role !== 'superadmin' || actor.mustChangePassword) throw error(403, 'Право керувати доступом відкликано.');
+    if (actor?.role !== 'superadmin' || actor.mustChangePassword) throw error(403, 'Право управлять доступом отозвано.');
     return actor;
   }
-  users.param('id', (req, res, next, id) => /^[a-f0-9]{24}$/i.test(id) ? next() : res.status(400).json({ error: 'Невірний ID користувача.' }));
+  users.param('id', (req, res, next, id) => /^[a-f0-9]{24}$/i.test(id) ? next() : res.status(400).json({ error: 'Неверный ID пользователя.' }));
   users.get('/', wrap(async (req, res) => res.json({ users: (await AdminAccount.find().sort({ createdAt: 1 })).map(publicAccount) })));
   users.post('/', wrap(async (req, res) => {
     const login = loginValue(req.body?.login), name = nameValue(req.body?.name);
     const role = req.body.role || 'admin';
-    if (!roles.includes(role)) throw error(400, 'Невідома роль.');
+    if (!roles.includes(role)) throw error(400, 'Неизвестная роль.');
     const passwordHash = await hashPassword(req.body.password);
     const account = await serial(async () => {
       const actor = await currentSuper(req);
@@ -178,27 +178,27 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
     res.status(201).json({ user: publicAccount(account) });
   }));
   users.patch('/:id', wrap(async (req, res) => {
-    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw error(400, 'Потрібен JSON-об’єкт зі змінами доступу.');
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw error(400, 'Требуется JSON-объект с изменениями доступа.');
     const changes = {};
     if (Object.hasOwn(req.body, 'role')) {
-      if (!roles.includes(req.body.role)) throw error(400, 'Невідома роль.');
+      if (!roles.includes(req.body.role)) throw error(400, 'Неизвестная роль.');
       changes.role = req.body.role;
     }
     if (Object.hasOwn(req.body, 'isActive')) {
-      if (typeof req.body.isActive !== 'boolean') throw error(400, 'Невірний стан доступу.');
+      if (typeof req.body.isActive !== 'boolean') throw error(400, 'Неверный статус доступа.');
       changes.isActive = req.body.isActive;
     }
-    if (!Object.keys(changes).length) throw error(400, 'Немає змін доступу.');
+    if (!Object.keys(changes).length) throw error(400, 'Нет изменений доступа.');
     const account = await serial(async () => {
       const actor = await currentSuper(req);
       const target = await AdminAccount.findById(req.params.id);
-      if (!target) throw error(404, 'Користувача не знайдено.');
+      if (!target) throw error(404, 'Пользователь не найден.');
       if (String(actor._id) === String(target._id) && (changes.isActive === false || changes.role === 'admin')) {
-        throw error(409, 'Не можна відкликати власний доступ або понизити власну роль.');
+        throw error(409, 'Нельзя отозвать собственный доступ или понизить свою роль.');
       }
       if (target.isActive && target.role === 'superadmin' && (changes.isActive === false || changes.role === 'admin') &&
         await AdminAccount.countDocuments({ role: 'superadmin', isActive: true }) <= 1) {
-        throw error(409, 'Потрібен хоча б один активний суперадміністратор.');
+        throw error(409, 'Требуется хотя бы один активный суперадминистратор.');
       }
       return AdminAccount.findByIdAndUpdate(target._id, { $set: { ...changes, updatedBy: actor._id },
         $inc: { sessionVersion: 1 } }, { new: true });
@@ -209,18 +209,18 @@ function createAdminAuth({ AdminAccount, store, secret, allowedOrigins,
     const passwordHash = await hashPassword(req.body?.password);
     const account = await serial(async () => {
       const actor = await currentSuper(req);
-      if (String(actor._id) === req.params.id) throw error(409, 'Власний пароль змініть через меню профілю.');
+      if (String(actor._id) === req.params.id) throw error(409, 'Измените свой пароль через меню профиля.');
       return AdminAccount.findByIdAndUpdate(req.params.id, { $set: { passwordHash, mustChangePassword: true,
         updatedBy: actor._id }, $inc: { sessionVersion: 1 } }, { new: true });
     });
-    if (!account) throw error(404, 'Користувача не знайдено.');
+    if (!account) throw error(404, 'Пользователь не найден.');
     res.json({ user: publicAccount(account) });
   }));
   function authErrors(err, req, res, next) {
-    if (err.code === 11000) return res.status(409).json({ error: 'Цей логін уже використовується.' });
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.status === 413 ? 'Запит завеликий.' : err.message });
+    if (err.code === 11000) return res.status(409).json({ error: 'Этот логин уже используется.' });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.status === 413 ? 'Слишком большой запрос.' : err.message });
     console.error('Admin auth failure:', err.name); // Never log bodies, passwords or session IDs.
-    res.status(503).json({ error: 'Сервіс авторизації тимчасово недоступний.' });
+    res.status(503).json({ error: 'Сервис авторизации временно недоступен.' });
   }
   router.use(authErrors);
   users.use(authErrors);

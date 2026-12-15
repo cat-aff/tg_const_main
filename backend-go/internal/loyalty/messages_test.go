@@ -129,7 +129,7 @@ func TestMongoLoyaltyExportAndResend(t *testing.T) {
 		}
 	}
 	csv := request("GET", download, 200)
-	for _, want := range []string{"\ufeff\"User ID\"", `"'=fixture<&>"`, "2025-02-01T01:02:03.000Z", period + " PromoCode", `"EARLIER"`, `"Custom"`, period + `","3","1","2"`} {
+	for _, want := range []string{"\ufeff\"ID пользователя\"", `"'=fixture<&>"`, "2025-02-01T01:02:03.000Z", period + " Промокод", `"EARLIER"`, `"Custom","2","минута"`, period + `","3","1","2"`} {
 		if !strings.Contains(csv, want) {
 			t.Errorf("missing CSV value %q", want)
 		}

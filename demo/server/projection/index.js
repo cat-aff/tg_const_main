@@ -17,7 +17,7 @@ const projections = {
   buttonstats: 'botId blockId buttonId buttonText clickCount uniqueUsers lastClickedAt',
 };
 const localOwner = {
-  id: 'owner', name: 'Локальний адміністратор', email: 'owner@brandbot.example',
+  id: 'owner', name: 'Локальный администратор', email: 'owner@brandbot.example',
   role: 'owner', active: true, reset: false,
 };
 

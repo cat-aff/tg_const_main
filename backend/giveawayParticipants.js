@@ -9,9 +9,9 @@ async function importGiveawayParticipants(csv, findUsers) {
     const weight = rawWeight ? Number(rawWeight) : 1;
     if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isFinite(weight) || weight < 0) continue;
     entries.set(userId, { userId, project: (project || '').slice(0, 200), weight: Math.min(weight, Number.MAX_SAFE_INTEGER) });
-    if (entries.size > MAX_PARTICIPANTS) throw new RangeError('Too many giveaway participants');
+    if (entries.size > MAX_PARTICIPANTS) throw new RangeError('Список участников слишком большой.');
   }
-  if (!entries.size) throw new RangeError('No valid giveaway participants');
+  if (!entries.size) throw new RangeError('В CSV нет действительных участников.');
   const users = await findUsers([...entries.keys()]);
   const profiles = new Map(users.map(user => [user.userId, user]));
   return [...entries.values()].map(entry => {

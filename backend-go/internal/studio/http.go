@@ -43,7 +43,7 @@ func route(handler func(*http.Request) (doc, error)) http.HandlerFunc {
 			web.JSON(w, e.Status, body)
 			return
 		}
-		web.Error(w, 503, "Сервіс конструктора тимчасово недоступний.")
+		web.Error(w, 503, "Сервис конструктора временно недоступен.")
 	}
 }
 func (s service) all(r *http.Request) (doc, error) {
@@ -72,7 +72,7 @@ func (s service) find(r *http.Request) (doc, error) {
 	var row doc
 	err := s.bots.FindOne(r.Context(), doc{"id": r.PathValue("id")}, options.FindOne().SetProjection(fields)).Decode(&row)
 	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, &Error{404, "Бота не знайдено.", ""}
+		return nil, &Error{404, "Бот не найден.", ""}
 	}
 	return row, err
 }
@@ -94,20 +94,20 @@ func revisionFilter(row doc, revision int64) doc {
 	return filter
 }
 
-var conflict = &Error{409, "Чернетку змінили в іншому сеансі. Оновіть конструктор.", ""}
+var conflict = &Error{409, "Черновик изменён в другом сеансе. Обновите конструктор.", ""}
 
 func (s service) write(r *http.Request) (doc, error) {
 	var body doc
 	if err := web.Decode(r, &body, 2*snapshotLimit); err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
-			return nil, &Error{413, "Сценарій завеликий.", ""}
+			return nil, &Error{413, "Сценарий слишком большой.", ""}
 		}
-		return nil, &Error{400, "Некоректний запит.", ""}
+		return nil, &Error{400, "Некорректный запрос.", ""}
 	}
 	revision, ok := integer(body["revision"])
 	if !ok || revision < 0 || revision >= maxInt {
-		return nil, &Error{400, "Потрібна поточна ревізія чернетки.", ""}
+		return nil, &Error{400, "Требуется текущая версия черновика.", ""}
 	}
 	row, err := s.find(r)
 	if err != nil {

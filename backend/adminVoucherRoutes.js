@@ -18,7 +18,7 @@ function requestError(status, message) {
 function codeList(raw) {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BATCH ||
       raw.some(code => typeof code !== 'string' || !code.trim() || code.length > 256 || /[\r\n\u0000]/.test(code))) {
-    throw requestError(400, 'Перевірте список кодів. За раз можна додати до 20 000 кодів.');
+    throw requestError(400, 'Проверьте список кодов. За раз можно добавить до 20 000 кодов.');
   }
   return [...new Set(raw.map(code => code.trim()))];
 }
@@ -30,7 +30,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
   async function findBot(botId) {
     const bot = idPattern.test(botId) && await Bot.findOne({ id: botId })
       .select('editorState.blocks.id editorState.blocks.type studioDraft.blocks.id studioDraft.blocks.type studioDraft.archivedCampaigns').maxTimeMS(MAX_QUERY_MS).lean();
-    if (!bot) throw requestError(404, 'Бота не знайдено.');
+    if (!bot) throw requestError(404, 'Бот не найден.');
     return bot;
   }
 
@@ -47,7 +47,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
   router.get('/:botId', route(async (req, res) => {
     const { botId } = req.params;
     if (!idPattern.test(botId) || !await Bot.exists({ id: botId }).maxTimeMS(MAX_QUERY_MS)) {
-      throw requestError(404, 'Бота не знайдено.');
+      throw requestError(404, 'Бот не найден.');
     }
     const [interactive, loyalty, config] = await Promise.all([
       stock(PromoCode, botId, 'quizId'), stock(LoyaltyPromoCode, botId, 'period'),
@@ -68,7 +68,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
   async function pool(req) {
     const { botId, kind, scope } = req.params;
     if (!idPattern.test(scope) || !['quiz', 'trivia', 'loyalty'].includes(kind)) {
-      throw requestError(400, 'Некоректний запас ваучерів.');
+      throw requestError(400, 'Некорректный запас ваучеров.');
     }
     const bot = await findBot(botId);
     if (kind === 'loyalty') {
@@ -80,7 +80,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
       const record = findInteractiveBlock(bot, scope);
       if (record?.type === kind) return { Model: PromoCode, filter: { botId, quizId: scope }, availableFilter: availableQuizVoucher };
     }
-    throw requestError(404, 'Запас ваучерів не знайдено.');
+    throw requestError(404, 'Запас ваучеров не найден.');
   }
 
   const poolRoute = '/:botId/:kind/:scope';
@@ -91,9 +91,9 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
       .maxTimeMS(MAX_QUERY_MS).lean().cursor();
     res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment('brandbot-vouchers.xlsx');
     const workbook = new WorkbookWriter({ stream: res });
-    const sheet = workbook.addWorksheet('Vouchers');
+    const sheet = workbook.addWorksheet('Ваучеры');
     const interactive = Model === PromoCode;
-    sheet.addRow(interactive ? ['Code', 'Issued', 'Telegram ID', 'Prior issuance'] : ['Code', 'Issued', 'Telegram ID']).commit();
+    sheet.addRow(interactive ? ['Код', 'Выдан', 'ID Telegram', 'Выдавался ранее'] : ['Код', 'Выдан', 'ID Telegram']).commit();
     try {
       for await (const row of cursor) {
         if (res.destroyed) break;
@@ -111,10 +111,10 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
     const page = Number(req.query.page ?? 1);
     const { search = '', status = 'all' } = req.query;
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000 || typeof search !== 'string' || search.length > 128 ||
-        !['all', 'used', 'available', 'protected'].includes(status)) throw requestError(400, 'Некоректний фільтр ваучерів.');
+        !['all', 'used', 'available', 'protected'].includes(status)) throw requestError(400, 'Некорректный фильтр ваучеров.');
     const { Model, filter, availableFilter } = await pool(req);
     const interactive = Model === PromoCode;
-    if (!interactive && status === 'protected') throw requestError(400, 'Некоректний фільтр ваучерів.');
+    if (!interactive && status === 'protected') throw requestError(400, 'Некорректный фильтр ваучеров.');
     const query = { ...filter };
     if (search.trim()) query.code = { $regex: search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
     const statuses = { used: { activated: true }, available: availableFilter, protected: protectedQuizVoucher };
@@ -144,7 +144,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
     let added = 0;
     let moved = 0;
     if (req.body.moveUnused === true) {
-      if (!interactive) throw requestError(400, 'Цей запас не підтримує перенесення кодів.');
+      if (!interactive) throw requestError(400, 'Этот запас не поддерживает перенос кодов.');
       moved = (await PromoCode.updateMany({ ...codeFilter, ...transferableFilter },
         { $set: { ...filter, activated: false } })).modifiedCount;
     } else {
@@ -184,7 +184,7 @@ function createAdminVoucherRouter({ Bot, LoyaltyConfig, LoyaltyPromoCode, PromoC
     if (res.headersSent) return next(error);
     if (error.status && error.status < 500) return res.status(error.status).json({ error: error.message });
     console.error('Admin voucher request failed:', error.name);
-    res.status(error.code === 50 ? 504 : 503).json({ error: 'Не вдалося завантажити ваучери.' });
+    res.status(error.code === 50 ? 504 : 503).json({ error: 'Не удалось загрузить ваучеры.' });
   });
   return router;
 }

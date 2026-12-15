@@ -35,7 +35,7 @@ func writeError(w http.ResponseWriter, err error) {
 
 func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 	if !adminauth.IsSuperadmin(r) {
-		web.Error(w, 403, "Доступ обмежено.")
+		web.Error(w, 403, "Доступ ограничен.")
 		return
 	}
 	ctx := r.Context()
@@ -45,7 +45,7 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var input doc
 		if e := web.Decode(r, &input, 16<<10); e != nil {
-			web.Error(w, 400, "Некоректний запит налаштувань ApproverBot.")
+			web.Error(w, 400, "Некорректный запрос настроек ApproverBot.")
 			return
 		}
 		cfg, err = s.save(ctx, input)
@@ -97,7 +97,7 @@ func (s *Service) route(kind string) http.HandlerFunc {
 		}
 		var body doc
 		if web.Decode(r, &body, 16<<10) != nil {
-			web.Error(w, 400, "Некоректні параметри пошуку.")
+			web.Error(w, 400, "Некорректные параметры поиска.")
 			return
 		}
 		result, err := c.search(ctx, body)

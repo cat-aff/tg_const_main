@@ -15,13 +15,13 @@ function createStudioResults({ Bot, User, QuizStats, TriviaStats, PromoCode }) {
     const { id: botId, blockId } = req.params;
     const page = Number(req.query.page ?? 1);
     if (!Number.isSafeInteger(page) || page < 1 || page > 10000) {
-      return res.status(400).json({ error: 'Некоректна сторінка результатів.' });
+      return res.status(400).json({ error: 'Некорректная страница результатов.' });
     }
     try {
       const bot = await Bot.findOne({ id: botId }).select('editorState studioDraft').maxTimeMS(MAX_QUERY_MS).lean();
       const block = bot && findInteractiveBlock(bot, blockId);
       if (!block || !['quiz', 'trivia'].includes(block.type)) {
-        return res.status(404).json({ error: 'Квіз або вікторину не знайдено.' });
+        return res.status(404).json({ error: 'Квиз или викторина не найдены.' });
       }
       const trivia = block.type === 'trivia';
       const Stats = trivia ? TriviaStats : QuizStats;
@@ -53,7 +53,7 @@ function createStudioResults({ Bot, User, QuizStats, TriviaStats, PromoCode }) {
       res.json({ title: block.title || block.name || blockId, attempts, successes, available, used, rows, page, pageSize: PAGE_SIZE });
     } catch (error) {
       console.error('Studio results failed:', error.name);
-      res.status(error.code === 50 ? 504 : 503).json({ error: 'Не вдалося завантажити результати.' });
+      res.status(error.code === 50 ? 504 : 503).json({ error: 'Не удалось загрузить результаты.' });
     }
   };
 }

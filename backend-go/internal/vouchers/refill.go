@@ -15,7 +15,7 @@ import (
 )
 
 func codeList(raw []any) ([]string, error) {
-	bad := failure{400, "Перевірте список кодів. За раз можна додати до 20 000 кодів."}
+	bad := failure{400, "Проверьте список кодов. За раз можно добавить до 20 000 кодов."}
 	if len(raw) == 0 || len(raw) > 20000 {
 		return nil, bad
 	}
@@ -77,7 +77,7 @@ func (p pool) insert(ctx context.Context, key doc, codes []string) (int64, error
 func (s service) refill(r *http.Request, p pool) (any, error) {
 	body, err := web.Read(r)
 	if err != nil {
-		return nil, failure{400, "Некоректний запит."}
+		return nil, failure{400, "Некорректный запрос."}
 	}
 	codes, err := codeList(web.List(body["codes"]))
 	if err != nil {
@@ -93,7 +93,7 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 	var added, moved int64
 	if body["moveUnused"] == true {
 		if !p.interactive {
-			return nil, failure{400, "Цей запас не підтримує перенесення кодів."}
+			return nil, failure{400, "Этот запас не поддерживает перенос кодов."}
 		}
 		// Recheck the complete condition at update time, including on retries.
 		result, err := p.collection.UpdateMany(r.Context(), merge(query, transferable), doc{"$set": merge(p.filter, doc{"activated": false})})

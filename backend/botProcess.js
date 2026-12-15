@@ -1031,7 +1031,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
     helpMessage += '• Используйте кнопки для навигации\n';
     helpMessage += '• Нажимайте на кнопки вместо ввода текста\n';
     helpMessage += '• Кнопка "Назад" вернет вас к предыдущему блоку\n\n';
-    helpMessage += '🔗 Кнопки с ссылками:\n';
+    helpMessage += '🔗 Кнопки со ссылками:\n';
     helpMessage += '• Если кнопка содержит ссылку, она откроется в браузере\n\n';
     helpMessage += '📊 Квизы:\n';
     helpMessage += '• Отвечайте на вопросы, выбирая правильные варианты\n';

@@ -12,21 +12,21 @@ async function hiddenQuestion(label) {
   finally { prompt.close(); process.stdout.write('\n'); }
 }
 async function main() {
-  if (!process.stdin.isTTY) throw new Error('Запустіть команду в інтерактивному терміналі. Паролі не передаються через аргументи командного рядка.');
+  if (!process.stdin.isTTY) throw new Error('Запустите команду в интерактивном терминале. Пароли не передаются через аргументы командной строки.');
   // Explicitly isolated default; never fall back to an IP from deployment files.
   const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27019/tg_const_admin_local';
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   await AdminAccount.init();
-  if (await AdminAccount.exists({})) throw new Error('Перший користувач уже існує. Додайте інших через адмінпанель.');
+  if (await AdminAccount.exists({})) throw new Error('Первый пользователь уже существует. Добавьте остальных через админпанель.');
   const prompt = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const login = await prompt.question('Логін суперадміністратора: ');
-  const name = await prompt.question('Ім’я: ');
+  const login = await prompt.question('Логин суперадминистратора: ');
+  const name = await prompt.question('Имя: ');
   prompt.close();
-  const password = await hiddenQuestion('Пароль (12–128 символів, введення приховане): ');
-  const confirmation = await hiddenQuestion('Повторіть пароль: ');
-  if (password !== confirmation) throw new Error('Паролі не збігаються.');
+  const password = await hiddenQuestion('Пароль (12–128 символов, ввод скрыт): ');
+  const confirmation = await hiddenQuestion('Повторите пароль: ');
+  if (password !== confirmation) throw new Error('Пароли не совпадают.');
   await createInitialSuperadmin(AdminAccount, { login, name, password });
-  console.log('Суперадміністратора створено. Можна увійти в адмінпанель.');
+  console.log('Суперадминистратор создан. Можно войти в админпанель.');
 }
-main().catch(err => { console.error(err.code === 11000 ? 'Обліковий запис уже існує.' : err.message); process.exitCode = 1; })
+main().catch(err => { console.error(err.code === 11000 ? 'Учётная запись уже существует.' : err.message); process.exitCode = 1; })
   .finally(() => mongoose.disconnect());

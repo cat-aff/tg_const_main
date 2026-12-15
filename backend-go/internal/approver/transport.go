@@ -29,10 +29,10 @@ func failure(status int, message string) *studio.Error {
 var (
 	channelPattern = regexp.MustCompile(`^-?[1-9][0-9]{0,18}$`)
 	linkPattern    = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
-	unavailable    = failure(503, "ApproverBot тимчасово недоступний. Спробуйте ще раз.")
-	unconfigured   = failure(409, "Підключення до ApproverBot ще не налаштовано.")
-	malformed      = failure(503, "ApproverBot повернув некоректні дані посилання.")
-	notAllowed     = failure(403, "Цей канал ApproverBot недоступний.")
+	unavailable    = failure(503, "ApproverBot временно недоступен. Попробуйте ещё раз.")
+	unconfigured   = failure(409, "Подключение к ApproverBot ещё не настроено.")
+	malformed      = failure(503, "ApproverBot вернул некорректные данные ссылки.")
+	notAllowed     = failure(403, "Этот канал ApproverBot недоступен.")
 )
 
 func validEndpoint(raw string) bool {
@@ -134,7 +134,7 @@ func (c *client) rpc(ctx context.Context, method string, params doc) (doc, error
 	defer res.Body.Close()
 	switch res.StatusCode {
 	case 401, 403:
-		return nil, failure(422, "ApproverBot відхилив Bearer-ключ.")
+		return nil, failure(422, "ApproverBot отклонил Bearer-ключ.")
 	case 429:
 		return nil, failure(429, unavailable.Message)
 	}
@@ -158,7 +158,7 @@ func (c *client) rpc(ctx context.Context, method string, params doc) (doc, error
 		Error  any   `json:"error"`
 	}
 	if json.Unmarshal(body, &reply) != nil || reply.ID != id || reply.Result == nil || reply.Error != nil {
-		return nil, failure(503, "ApproverBot не повернув результат запиту.")
+		return nil, failure(503, "ApproverBot не вернул результат запроса.")
 	}
 	return reply.Result, nil
 }
@@ -176,7 +176,7 @@ func (c *client) initialize(ctx context.Context) error {
 	}
 	proto, ok := result["protocolVersion"].(string)
 	if !ok || proto == "" {
-		return failure(503, "ApproverBot не підтвердив протокол MCP.")
+		return failure(503, "ApproverBot не подтвердил протокол MCP.")
 	}
 	c.protocol = proto
 	if _, err = c.rpc(ctx, "notifications/initialized", doc{}); err != nil {

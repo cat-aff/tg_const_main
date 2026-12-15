@@ -70,11 +70,11 @@ func failed(w http.ResponseWriter, err error) bool {
 	}
 	switch {
 	case errors.Is(err, mongo.ErrNoDocuments):
-		web.Error(w, 404, "Bot not found")
+		web.Error(w, 404, "Бот не найден.")
 	case mongo.IsDuplicateKeyError(err):
-		web.Error(w, 409, "Конфлікт запису")
+		web.Error(w, 409, "Конфликт записи")
 	default:
-		web.Error(w, 503, "Сервіс ботів тимчасово недоступний.")
+		web.Error(w, 503, "Сервис ботов временно недоступен.")
 	}
 	return true
 }
@@ -128,7 +128,7 @@ var username = regexp.MustCompile("^[a-zA-Z0-9_]{3,48}$")
 func (s *service) settings(w http.ResponseWriter, r *http.Request, create bool) bson.M {
 	body, err := web.Read(r)
 	if err != nil {
-		web.Error(w, 400, "Invalid request")
+		web.Error(w, 400, "Некорректный запрос.")
 		return nil
 	}
 	changes := bson.M{}
@@ -143,7 +143,7 @@ func (s *service) settings(w http.ResponseWriter, r *http.Request, create bool) 
 		v, ok := body[k]
 		if !ok {
 			if create && k != "username" {
-				web.Error(w, 400, "Вкажіть назву бота й токен Telegram.")
+				web.Error(w, 400, "Укажите название бота и токен Telegram.")
 				return nil
 			}
 			continue
@@ -153,17 +153,17 @@ func (s *service) settings(w http.ResponseWriter, r *http.Request, create bool) 
 		switch k {
 		case "name":
 			if !ok || trimmed == "" || telegram.UTF16Length(text) > 70 {
-				web.Error(w, 400, "Вкажіть назву бота.")
+				web.Error(w, 400, "Введите название бота.")
 				return nil
 			}
 		case "token":
 			if !ok || trimmed == "" || telegram.UTF16Length(text) > 128 {
-				web.Error(w, 400, "Вкажіть токен Telegram.")
+				web.Error(w, 400, "Укажите токен Telegram.")
 				return nil
 			}
 		case "username":
 			if !ok || text != "" && !username.MatchString(text) {
-				web.Error(w, 400, "Укажіть Telegram-ім’я латиницею, від 3 символів.")
+				web.Error(w, 400, "Укажите имя в Telegram латиницей, не короче 3 символов.")
 				return nil
 			}
 		}
@@ -183,7 +183,7 @@ func (s *service) settings(w http.ResponseWriter, r *http.Request, create bool) 
 			return nil
 		}
 		if studio {
-			web.Error(w, 400, "Некоректний формат сценарію.")
+			web.Error(w, 400, "Некорректный формат сценария.")
 			return nil
 		}
 		changes["editorState"] = state
@@ -219,7 +219,7 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) {
 		web.JSON(w, 200, bson.M{"id": b["id"], "name": b["name"], "isActive": false})
 		return
 	}
-	web.Error(w, 409, "Конфлікт ID")
+	web.Error(w, 409, "Конфликт ID")
 }
 
 func (s *service) update(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +238,7 @@ func (s *service) update(w http.ResponseWriter, r *http.Request) {
 	_, scenario := changes["editorState"]
 	if scenario {
 		if bot["studioDraft"] != nil || web.Map(bot["editorState"])["studio"] != nil {
-			web.Error(w, 409, "Сценарій цього бота редагується в новому конструкторі.")
+			web.Error(w, 409, "Сценарий этого бота редактируется в новом конструкторе.")
 			return
 		}
 		filter["studioDraft"] = bson.M{"$exists": false}
@@ -263,7 +263,7 @@ func (s *service) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.MatchedCount == 0 {
-		web.Error(w, 409, "Конфігурацію бота вже змінено. Оновіть сторінку.")
+		web.Error(w, 409, "Конфигурация бота уже изменена. Обновите страницу.")
 		return
 	}
 	apply := bot["isActive"] == true && (rotating || scenario)
@@ -287,15 +287,15 @@ func (s *service) activation(w http.ResponseWriter, r *http.Request) {
 	if on {
 		state := web.Map(bot["editorState"])
 		if web.String(bot["token"]) == "" {
-			web.Error(w, 400, "Bot token is missing for activation")
+			web.Error(w, 400, "Для запуска бота нужен токен.")
 			return
 		}
 		if web.List(state["blocks"]) == nil || web.List(state["connections"]) == nil {
-			web.Error(w, 400, "Invalid editor state")
+			web.Error(w, 400, "Некорректный сценарий бота.")
 			return
 		}
 		if s.runtime.Validate(r.Context(), web.String(bot["token"])) != nil {
-			web.Error(w, 503, "Telegram недоступний або вимкнений.")
+			web.Error(w, 503, "Telegram недоступен или отключён.")
 			return
 		}
 	}
@@ -306,7 +306,7 @@ func (s *service) activation(w http.ResponseWriter, r *http.Request) {
 	if !on {
 		s.runtime.Stop(id)
 	} else if s.start(r.Context(), id) != nil {
-		web.Error(w, 503, "Failed to activate bot")
+		web.Error(w, 503, "Не удалось запустить бота.")
 		return
 	}
 	web.JSON(w, 200, bson.M{"success": true})

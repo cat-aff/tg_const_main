@@ -20,7 +20,7 @@ func (s *service) results(r *http.Request) (any, error) {
 	botID, blockID := r.PathValue("id"), r.PathValue("blockId")
 	page, err := pagination(r.URL.Query(), "page", 1)
 	if err != nil {
-		return nil, requestError{400, "Некоректна сторінка результатів."}
+		return nil, requestError{400, "Некорректная страница результатов."}
 	}
 	var bot doc
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -32,7 +32,7 @@ func (s *service) results(r *http.Request) (any, error) {
 	block := studio.InteractiveBlock(bot, blockID)
 	trivia := block["type"] == "trivia"
 	if !trivia && block["type"] != "quiz" {
-		return nil, requestError{404, "Квіз або вікторину не знайдено."}
+		return nil, requestError{404, "Квиз или викторина не найдены."}
 	}
 	collection := "quizstats"
 	scope := doc{"botId": botID, "blockId": blockID}
@@ -288,7 +288,7 @@ func (s *service) recordAttempt(r *http.Request) (any, error) {
 			return nil, err
 		}
 		if len(bots) != 1 {
-			return nil, requestError{400, "Вкажіть ідентифікатор бота."}
+			return nil, requestError{400, "Укажите идентификатор бота."}
 		}
 		bot = web.String(bots[0]["id"])
 	}

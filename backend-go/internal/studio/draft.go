@@ -92,7 +92,7 @@ func (p *parser) reject(msg string) {
 }
 func (p *parser) require(ok bool) {
 	if !ok {
-		p.reject("Некоректні дані сценарію.")
+		p.reject("Некорректные данные сценария.")
 	}
 }
 func (p *parser) record(v any) doc {
@@ -207,7 +207,7 @@ func (p *parser) asset(src doc) doc {
 		return doc{"name": name, "type": mime, "size": n, "unavailable": true}
 	}
 	if !filenamePattern.MatchString(filename) {
-		p.reject("Спочатку завантажте вкладення на сервер.")
+		p.reject("Сначала загрузите вложение на сервер.")
 	}
 	return fileAsset(filename, name, mime, n)
 }
@@ -288,7 +288,7 @@ func (p *parser) block(src doc) doc {
 }
 func readDraft(body doc) (doc, error) {
 	if size(body) > snapshotLimit {
-		return nil, &Error{413, "Сценарій завеликий.", ""}
+		return nil, &Error{413, "Сценарий слишком большой.", ""}
 	}
 	p := parser{}
 	blocks := p.records(body["blocks"], p.block)

@@ -99,8 +99,10 @@ func TestFrames(t *testing.T) {
 		t.Fatal("winning row missing")
 	}
 	v.reveal(v.card(g.Prizes[0], *g.Prizes[0].Winner, 1, image.NewRGBA(image.Rect(0, 0, 8, 8))), 3)
-	if !strings.Contains(g.message(nil), "Суперприз &lt;&amp;&gt;") {
-		t.Fatal("unescaped prize")
+	for _, want := range []string{"РЕЗУЛЬТАТЫ РОЗЫГРЫША", "Суперприз &lt;&amp;&gt;", "(1 место)", "Проект: Тест"} {
+		if !strings.Contains(g.message(nil), want) {
+			t.Fatalf("missing %q in %s", want, g.message(nil))
+		}
 	}
 }
 
@@ -234,7 +236,7 @@ func TestGiveawaysMongoAPI(t *testing.T) {
 	if !strings.Contains(call("GET", path, "", 200), "Іван") {
 		t.Fatal("round-trip dropped profile")
 	}
-	body := `{"selectedChannels":["@first","@first","@second"],"description":"Вітаємо"}`
+	body := `{"selectedChannels":["@first","@first","@second"],"description":"Поздравляем"}`
 	tg.Enabled = false
 	call("POST", path+"/publish", body, 503)
 	tg.Enabled = true
@@ -247,11 +249,20 @@ func TestGiveawaysMongoAPI(t *testing.T) {
 	call("PUT", path, `{"name":"blocked"}`, 409)
 	call("DELETE", path, "", 409)
 	s.render = func(context.Context, string, *giveaway) (string, error) { return "", fmt.Errorf("no ffmpeg") }
-	if reply := call("POST", path+"/publish", strings.ReplaceAll(body, "Вітаємо", "changed"), 200); !strings.Contains(reply, `"sent":2`) {
+	if reply := call("POST", path+"/publish", strings.ReplaceAll(body, "Поздравляем", "changed"), 200); !strings.Contains(reply, `"sent":2`) {
 		t.Fatal(reply)
 	}
 	if strings.Join(fake.calls, ",") != "@first,@second,@second" || fake.captions[0] != fake.captions[2] {
 		t.Fatal(fake)
+	}
+	var result struct{ Giveaway giveaway }
+	if err := json.Unmarshal([]byte(call("GET", path, "", 200)), &result); err != nil {
+		t.Fatal(err)
+	}
+	published := result.Giveaway
+	if len(published.Results) != 2 || published.Results[0].WithVideo == nil || !*published.Results[0].WithVideo ||
+		published.Results[1].WithVideo == nil || *published.Results[1].WithVideo {
+		t.Fatal("expected video delivery followed by text-only fallback", published.Results)
 	}
 	call("POST", path+"/publish", body, 409)
 }

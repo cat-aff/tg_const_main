@@ -3,6 +3,7 @@ import { Download, FileUp, Gift, Plus, Rocket, Save, Shuffle, Trash2, UsersRound
 import { date, exportExcel, number, uid } from './data';
 import { prizeSlots } from './domain';
 import { giveawayAsset, giveawayColors, giveawayPrizes, giveawayVideo, participantName } from './giveaway-api';
+import { giveawayCopy } from './bot-copy.js';
 import { GiveawayVideo } from './GiveawayVideo';
 import { errorText, messageError, t } from './i18n';
 import { matchesSearch } from './list-search';
@@ -329,7 +330,7 @@ export default forwardRef(function LiveGiveawayEditor({ api, bot, id, notify, ch
       {!lockedDetails && <Button icon={Plus} disabled={Boolean(busy) || slots.length >= 100} onClick={() => {
         const occupied = new Set(slots.map(slot => slot.place));
         const place = Array.from({ length: 100 }, (_, index) => index + 1).find(value => !occupied.has(value));
-        if (place) edit({ prizes: [...prizes, { localId: uid(), placeStart: place, placeEnd: place, name: t('Новий приз'), winners: [] }] });
+        if (place) edit({ prizes: [...prizes, { localId: uid(), placeStart: place, placeEnd: place, name: giveawayCopy.newPrize, winners: [] }] });
       }}>{t('Додати приз')}</Button>}
     </div>}
     {tab === 'winners' && <>
@@ -353,14 +354,16 @@ export default forwardRef(function LiveGiveawayEditor({ api, bot, id, notify, ch
           disabled={readOnly || Boolean(busy)} placeholder="@community" />
       </Field>
       {!ready && <p className="muted">{t('Для відео й публікації вкажіть назву та заповніть усі призові місця.')}</p>}
+      <p className="muted">{t('У браузері можна завантажити слайд-шоу. Для Telegram бот окремо створить відео з рулеткою. Якщо його не вдасться створити, бот надішле лише текст.')}</p>
       <div className="row-actions">
         <Button icon={Download} disabled={!ready || Boolean(busy)} onClick={() => setVideo(preview())}>{t('Створити відео')}</Button>
         {!readOnly && <Button variant="primary" icon={Rocket} disabled={!ready || !channelsFrom(channels).length || Boolean(busy)}
           onClick={() => setConfirm('publish')}>{t('Опублікувати в Telegram')}</Button>}
       </div>
-      {deliveries.length > 0 && <DataTable label={t('Журнал публікацій')} headings={['Канал', 'Дата', 'Статус']}>
+      {deliveries.length > 0 && <DataTable label={t('Журнал публікацій')} headings={['Канал', 'Дата', 'Формат', 'Статус']}>
         {deliveries.map(row => <tr key={row.channelId}>
           <th scope="row">{row.channelId}</th><td>{date(row.when)}</td>
+          <td>{row.success && typeof row.withVideo === 'boolean' ? t(row.withVideo ? 'Відео' : 'Лише текст') : '—'}</td>
           <td><Status value={row.success ? 'active' : 'paused'} label={t(row.success ? 'Доставлено' : 'Не доставлено')} /></td>
         </tr>)}
       </DataTable>}

@@ -58,13 +58,13 @@ func (c *client) call(ctx context.Context, name string, args doc) (doc, error) {
 			if json.Unmarshal([]byte(str(web.Map(content[0])["text"])), &detail) == nil {
 				switch detail.Code {
 				case "not_found":
-					return nil, failure(404, "Реферальне посилання більше недоступне в ApproverBot.")
+					return nil, failure(404, "Реферальная ссылка больше недоступна в ApproverBot.")
 				case "forbidden":
-					return nil, failure(403, "Доступ до посилання ApproverBot обмежено.")
+					return nil, failure(403, "Доступ к ссылке ApproverBot ограничен.")
 				}
 			}
 		}
-		return nil, failure(503, "Не вдалося отримати посилання з ApproverBot.")
+		return nil, failure(503, "Не удалось получить ссылку из ApproverBot.")
 	}
 	data := web.Map(result["structuredContent"])
 	if data == nil {
@@ -78,11 +78,11 @@ func (c *client) check(ctx context.Context) (map[string]string, error) {
 		return nil, err
 	}
 	if !c.tools["referral_links_list"] || !c.tools["referral_link_get"] {
-		return nil, failure(422, "Ключу потрібні права referral_links_list і referral_link_get.")
+		return nil, failure(422, "Ключу нужны права referral_links_list и referral_link_get.")
 	}
 	if !c.tools["mcp_capabilities_get"] {
 		if len(c.channels) == 0 {
-			return nil, failure(422, "Вкажіть ID каналів або надайте ключу право mcp_capabilities_get.")
+			return nil, failure(422, "Укажите ID каналов или предоставьте ключу право mcp_capabilities_get.")
 		}
 		for id := range c.channels {
 			if _, err := c.call(ctx, "referral_links_list", doc{"chat_id": id, "limit": 1}); err != nil {
@@ -102,14 +102,14 @@ func (c *client) check(ctx context.Context) (map[string]string, error) {
 		}
 	}
 	if len(granted) == 0 {
-		return nil, failure(422, "У ключа ApproverBot немає доступних каналів.")
+		return nil, failure(422, "У ключа ApproverBot нет доступных каналов.")
 	}
 	if len(c.channels) == 0 {
 		return granted, nil
 	}
 	for id := range c.channels {
 		if granted[id] == "" {
-			return nil, failure(422, "Ключ ApproverBot не має доступу до одного або кількох указаних каналів.")
+			return nil, failure(422, "У ключа ApproverBot нет доступа к одному или нескольким указанным каналам.")
 		}
 	}
 	return c.channels, nil
@@ -225,7 +225,7 @@ func (c *client) get(ctx context.Context, chat, id string) (item, error) {
 		return item{}, notAllowed
 	}
 	if !linkPattern.MatchString(id) {
-		return item{}, failure(400, "Некоректний ID посилання.")
+		return item{}, failure(400, "Некорректный ID ссылки.")
 	}
 	row, err := c.call(ctx, "referral_link_get", doc{"chat_id": chat, "referral_link_id": id})
 	if err != nil {
@@ -233,7 +233,7 @@ func (c *client) get(ctx context.Context, chat, id string) (item, error) {
 	}
 	link, err := parseItem(row, chat)
 	if err == nil && link.ID != id {
-		return item{}, failure(503, "ApproverBot повернув інше посилання.")
+		return item{}, failure(503, "ApproverBot вернул другую ссылку.")
 	}
 	return link, err
 }
@@ -257,7 +257,7 @@ func (c *client) search(ctx context.Context, body doc) (doc, error) {
 	query, ok := rawQuery.(string)
 	cursor, hasCursor := body["cursor"]
 	if hasQuery && !ok || telegram.UTF16Length(query) > 200 || hasCursor && !linkPattern.MatchString(str(cursor)) {
-		return nil, failure(400, "Некоректні параметри пошуку.")
+		return nil, failure(400, "Некорректные параметры поиска.")
 	}
 	args := doc{"chat_id": chat, "limit": 25}
 	var terms []string

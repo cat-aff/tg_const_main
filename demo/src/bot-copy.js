@@ -14,6 +14,13 @@ const previousDefaults = {
   failure: new Set(['Спробуй ще раз.', 'Попробуй ещё раз.']),
 };
 
+export const giveawayCopy = {
+  firstPrize: 'Главный приз',
+  newPrize: 'Новый приз',
+  winners: 'Победители розыгрыша',
+  places: count => 'Призовых мест: ' + count,
+};
+
 export const subscribeForBonus = 'Подпишись на канал, чтобы получить бонус.';
 
 export function resultMessage(type, outcome, value = '') {

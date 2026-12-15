@@ -65,7 +65,7 @@ func (p prize) selected() []Person {
 }
 func (g *giveaway) fillWinners() error {
 	if len(g.Participants) == 0 {
-		return problem{400, "No participants loaded"}
+		return problem{400, "Участники не загружены."}
 	}
 	if len(g.Prizes) == 0 {
 		return invalidWinners

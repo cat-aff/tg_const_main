@@ -12,7 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-var ErrInvalidPeriod = errors.New("Некоректний період статистики.")
+var ErrInvalidPeriod = errors.New("Некорректный период статистики.")
 
 type Day struct {
 	When     string `json:"when" bson:"_id"`

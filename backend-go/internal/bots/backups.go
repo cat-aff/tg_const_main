@@ -123,7 +123,7 @@ func (s *service) backup(ctx context.Context, bot bson.M) error {
 func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !safeID.MatchString(id) {
-		web.Error(w, 400, "Invalid bot ID")
+		web.Error(w, 400, "Некорректный ID бота.")
 		return
 	}
 	b := s.find(w, r)

@@ -1,3 +1,4 @@
+import { giveawayCopy } from './bot-copy.js';
 import { t } from './i18n.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Film } from 'lucide-react';
@@ -37,9 +38,9 @@ function drawSlide(context, giveaway, background, winners, count, pictures) {
   context.fillText(giveaway.name, 40, 60, width - 80);
   if (!winners.length) {
     context.font = 'bold 48px sans-serif';
-    context.fillText(t("Переможці розіграшу"), 40, 201, width - 80);
+    context.fillText(giveawayCopy.winners, 40, 201, width - 80);
     context.font = '22px sans-serif';
-    context.fillText(count + t(" призових місць"), 40, 249, width - 80);
+    context.fillText(giveawayCopy.places(count), 40, 249, width - 80);
     return;
   }
   winners.forEach((winner, index) => {

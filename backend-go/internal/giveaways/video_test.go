@@ -35,7 +35,7 @@ func TestWinnerDetailsAndTransparency(t *testing.T) {
 	defer v.close()
 	p := g.Prizes[0]
 	w := *p.Winner
-	w.First = "Марія"
+	w.First = "Мария"
 	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
 	card := v.card(p, w, 1, img)
 	w.Username = ""
@@ -68,10 +68,10 @@ func TestCanvasFrames(t *testing.T) {
 	if _, err := os.Stat("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"); os.IsNotExist(err) {
 		t.Skip("requires fonts-dejavu-core")
 	}
-	names := []string{"Марія", "Олег", "Вікторія", "Іван", "Владислав", "Катерина", "Максим", "Кирило", "Софія", "Поліна", "Анна", "Сергій", "Ірина", "Юля", "Михайло", "Аліна"}
+	names := []string{"Мария", "Олег", "Виктория", "Иван", "Владислав", "Екатерина", "Максим", "Кирилл", "София", "Полина", "Анна", "Сергей", "Ирина", "Юля", "Михаил", "Алина"}
 	var g giveaway
 	for i, name := range names {
-		g.Participants = append(g.Participants, participant{Person: Person{User: 1230001 + int64(i), First: name, Username: fmt.Sprintf("sample_%d", i+1), Project: "Demo"}})
+		g.Participants = append(g.Participants, participant{Person: Person{User: 1230001 + int64(i), First: name, Username: fmt.Sprintf("sample_%d", i+1), Project: "Пример"}})
 	}
 	g.Participants[2].Last = "Коваль"
 	v, err := newRenderer(t.TempDir(), &g)
@@ -96,7 +96,7 @@ func TestCanvasFrames(t *testing.T) {
 		if n <= spinFrames {
 			v.spin(2, n)
 		} else {
-			v.reveal(v.card(prize{Name: "Подарунок"}, g.Participants[2].Person, 1, read("gift")), n-spinFrames-holdFrames)
+			v.reveal(v.card(prize{Name: "Подарок"}, g.Participants[2].Person, 1, read("gift")), n-spinFrames-holdFrames)
 		}
 		ref := read(fmt.Sprintf("canvas-%d", n))
 		var delta float64

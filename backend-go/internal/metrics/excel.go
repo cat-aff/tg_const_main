@@ -51,7 +51,7 @@ func workbook(name string, sheets ...sheet) (file, error) {
 	return file{name, xlsxMime, buf.Bytes()}, nil
 }
 func testExcel(_ *http.Request) (any, error) {
-	return workbook("test.xlsx", sheet{"Test", []float64{15}, [][]any{{"Test Column"}, {"Test Data"}}})
+	return workbook("test.xlsx", sheet{"Проверка", []float64{15}, [][]any{{"Тестовый столбец"}, {"Тестовые данные"}}})
 }
 func clock(hours float64) string {
 	mins := int64(math.Round(hours * 60))
@@ -107,7 +107,7 @@ func (report breakdown) workbook(name string) (file, error) {
 		daily.rows = append(daily.rows, []any{date.Format(localDate), day.Source, day.Users, clock(day.hours()), day.PromoCodes, day.Quizzes})
 	}
 	top := sheet{"Топ пользователей", []float64{15, 20, 20, 15, 15, 20}, [][]any{
-		{"User ID", "Источник", "Активное время (часы)", "Промокоды", "Квизы", "Дата регистрации"},
+		{"ID пользователя", "Источник", "Активное время (часы)", "Промокоды", "Квизы", "Дата регистрации"},
 	}}
 	for _, person := range report.top {
 		reg := "N/A"

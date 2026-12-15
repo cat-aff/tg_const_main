@@ -108,11 +108,11 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 	if studio {
 		err := s.db.Collection("bots").FindOne(ctx, bson.M{"id": bot}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			web.Error(w, 404, "Бота не знайдено.")
+			web.Error(w, 404, "Бот не найден.")
 			return
 		}
 		if err != nil {
-			web.Error(w, 503, "Сервіс недоступний")
+			web.Error(w, 503, "Сервис недоступен")
 			return
 		}
 	}
@@ -130,13 +130,13 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg = bson.M{"isEnabled": false, "messages": messages}
 		} else if err != nil {
-			web.Error(w, 503, "Failed to fetch loyalty config")
+			web.Error(w, 503, "Не удалось загрузить настройки лояльности.")
 			return
 		}
 	} else {
 		m, err := web.Read(r)
 		if err != nil {
-			web.Error(w, 400, "Invalid request")
+			web.Error(w, 400, "Некорректный запрос.")
 			return
 		}
 		fields := bson.M{}
@@ -152,7 +152,7 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if !validLegacy(fields) {
-				web.Error(w, 422, "Некоректна конфігурація.")
+				web.Error(w, 422, "Некорректная конфигурация.")
 				return
 			}
 		case strings.Contains(r.Pattern, "/periods"):
@@ -161,7 +161,7 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 				status = 201
 			} else if periods.BuiltIn[period] == nil {
 				if !periods.Custom.MatchString(period) {
-					web.Error(w, 404, "Період не знайдено.")
+					web.Error(w, 404, "Период не найден.")
 					return
 				}
 				filter["periodSettings."+period] = bson.M{"$exists": true}
@@ -172,17 +172,17 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 			fields, valid = configUpdate(m)
 		}
 		if !valid {
-			web.Error(w, 422, "Перевірте значення полів.")
+			web.Error(w, 422, "Проверьте значения полей.")
 			return
 		}
 		fields["updatedAt"] = time.Now()
 		err = coll.FindOneAndUpdate(ctx, filter, bson.M{"$set": fields, "$setOnInsert": bson.M{"createdAt": time.Now()}}, options.FindOneAndUpdate().SetUpsert(upsert).SetReturnDocument(options.After)).Decode(&cfg)
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			web.Error(w, 404, "Період не знайдено.")
+			web.Error(w, 404, "Период не найден.")
 			return
 		}
 		if err != nil {
-			web.Error(w, 503, "Failed to save loyalty config")
+			web.Error(w, 503, "Не удалось сохранить настройки лояльности.")
 			return
 		}
 	}

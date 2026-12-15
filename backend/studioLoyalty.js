@@ -19,13 +19,13 @@ function asConfig(config) {
 
 function text(value, limit) {
   if (typeof value !== 'string' || value.length > limit || value.includes('\0')) {
-    throw studioError(422, 'Перевірте значення полів.');
+    throw studioError(422, 'Проверьте значения полей.');
   }
   return value.trim();
 }
 
 function checked(value) {
-  if (typeof value !== 'boolean') throw studioError(422, 'Перевірте значення полів.');
+  if (typeof value !== 'boolean') throw studioError(422, 'Проверьте значения полей.');
   return value;
 }
 
@@ -33,7 +33,7 @@ function configUpdate(body = {}) {
   const isEnabled = checked(body.enabled);
   const isRequired = checked(body.requires);
   const channelId = text(body.channel, 128);
-  if (isEnabled && isRequired && !channelId) throw studioError(422, 'Укажіть Telegram-канал.');
+  if (isEnabled && isRequired && !channelId) throw studioError(422, 'Укажите Telegram-канал.');
   return {
     isEnabled,
     autoCheck: checked(body.auto),
@@ -48,7 +48,7 @@ function configUpdate(body = {}) {
 
 function periodUpdate(body = {}, id) {
   const duration = { amount: body.amount, unit: body.unit };
-  if (!durationMs(duration)) throw studioError(422, 'Вкажіть додатну цілу тривалість періоду.');
+  if (!durationMs(duration)) throw studioError(422, 'Укажите положительное целое число для длительности.');
   const reward = { enabled: checked(body.enabled), message: text(body.message, 2000) };
   const settings = { duration, name: text(body.name, 80) };
   return isBuiltInPeriod(id) ? { [`periodSettings.${id}`]: settings, [`messages.${id}`]: reward }
@@ -60,7 +60,7 @@ function createStudioLoyaltyRouter({ Bot, LoyaltyConfig }) {
   const run = handler => (req, res, next) => Promise.resolve(handler(req, res)).catch(next);
 
   async function ensureBot(id) {
-    if (!await Bot.exists({ id })) throw studioError(404, 'Бота не знайдено.');
+    if (!await Bot.exists({ id })) throw studioError(404, 'Бот не найден.');
   }
 
   async function update(botId, values) {
@@ -93,7 +93,7 @@ function createStudioLoyaltyRouter({ Bot, LoyaltyConfig }) {
     await ensureBot(botId);
     if (!isBuiltInPeriod(periodId) &&
         (!isCustomPeriod(periodId) || !await LoyaltyConfig.exists({ botId, [`periodSettings.${periodId}`]: { $exists: true } }))) {
-      throw studioError(404, 'Період не знайдено.');
+      throw studioError(404, 'Период не найден.');
     }
     res.json({ periodId, config: asConfig(await update(botId, periodUpdate(req.body, periodId))) });
   }));
@@ -101,7 +101,7 @@ function createStudioLoyaltyRouter({ Bot, LoyaltyConfig }) {
   router.use((error, req, res, _next) => {
     if (error.status && error.status < 500) return res.status(error.status).json({ error: error.message });
     console.error('Studio loyalty failed:', error.name);
-    res.status(503).json({ error: 'Не вдалося завантажити налаштування лояльності.' });
+    res.status(503).json({ error: 'Не удалось загрузить настройки лояльности.' });
   });
   return router;
 }

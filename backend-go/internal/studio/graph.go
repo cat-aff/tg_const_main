@@ -239,7 +239,7 @@ func validate(blocks []any) error {
 	destinations := ids(blocks)
 	destinations["loyalty"] = true
 	if !destinations["start"] {
-		return &Error{422, "Додайте стартовий блок.", ""}
+		return &Error{422, "Добавьте стартовый блок.", ""}
 	}
 	commands := map[string]bool{"start": true, "loyalty": true}
 	for _, item := range blocks {
@@ -249,12 +249,12 @@ func validate(blocks []any) error {
 			return &Error{422, strings.ReplaceAll(message, "{title}", title), str(b["id"])}
 		}
 		if strings.TrimSpace(title) == "" {
-			return fail("Заповніть назву блоку.")
+			return fail("Введите название блока.")
 		}
 		if cmd := strings.TrimSpace(str(b["command"])); cmd != "" && b["type"] != "start" {
 			cmd = strings.ToLower(strings.TrimPrefix(cmd, "/"))
 			if !commandPattern.MatchString(cmd) || commands[cmd] {
-				return fail("Вкажіть унікальну команду в блоці «{title}».")
+				return fail("Укажите уникальную команду в блоке «{title}».")
 			}
 			commands[cmd] = true
 		}
@@ -262,19 +262,19 @@ func validate(blocks []any) error {
 		case "quiz":
 			questions := list(b["questions"])
 			if len(questions) == 0 || slices.ContainsFunc(questions, func(v any) bool { return !questionReady(obj(v)) }) {
-				return fail("Заповніть запитання та варіанти відповідей у квізі «{title}».")
+				return fail("Заполните вопросы и варианты ответов в квизе «{title}».")
 			}
 		case "trivia":
 			if len(answers(str(b["answer"]))) == 0 {
-				return fail("Додайте відповідь до вікторини «{title}».")
+				return fail("Добавьте ответ к викторине «{title}».")
 			}
 		}
 		if target := str(b["successTarget"]); campaign(b) && target != "" && !destinations[target] {
-			return fail("Оберіть перехід після успішної відповіді в блоці «{title}».")
+			return fail("Выберите переход после правильного ответа в блоке «{title}».")
 		}
 		for _, button := range list(b["buttons"]) {
 			if !configured(obj(button), destinations) {
-				return fail("Заповніть текст і дію кнопки в блоці «{title}».")
+				return fail("Укажите текст и действие кнопки в блоке «{title}».")
 			}
 		}
 	}
@@ -295,7 +295,7 @@ func verifyMedia(blocks []any, dir string) error {
 						continue
 					}
 				}
-				return &Error{422, "Вкладення недоступне. Завантажте його ще раз або приберіть перед публікацією.", str(b["id"])}
+				return &Error{422, "Вложение недоступно. Загрузите его ещё раз или удалите перед публикацией.", str(b["id"])}
 			}
 		}
 	}

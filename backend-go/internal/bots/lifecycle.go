@@ -53,7 +53,7 @@ func (s *service) claimToken(w http.ResponseWriter, r *http.Request, token strin
 	}
 	release()
 	if !failed(w, err) {
-		web.Error(w, 409, "Цей токен уже використовується іншим ботом.")
+		web.Error(w, 409, "Этот токен уже используется другим ботом.")
 	}
 	return nil
 }

@@ -518,7 +518,7 @@ app.get('/api/quiz-stats', async (req, res) => {
     res.json(stats);
   } catch (error) {
     console.error('❌ Error getting quiz stats:', error);
-    res.status(500).json({ error: 'Failed to get quiz stats' });
+    res.status(500).json({ error: 'Не удалось получить статистику квиза.' });
   }
 });
 
@@ -571,7 +571,7 @@ app.get('/api/trivia-stats', async (req, res) => {
     res.json(stats);
   } catch (error) {
     console.error('❌ Error getting trivia stats:', error);
-    res.status(500).json({ error: 'Failed to get trivia stats' });
+    res.status(500).json({ error: 'Не удалось получить статистику викторины.' });
   }
 });
 
@@ -1115,7 +1115,7 @@ app.get('/api/loyalty-config/:botId', async (req, res) => {
     }
   } catch (error) {
     console.error('❌ Error fetching loyalty config:', error);
-    res.status(500).json({ error: 'Failed to fetch loyalty config' });
+    res.status(500).json({ error: 'Не удалось загрузить настройки лояльности.' });
   }
 });
 
@@ -1138,7 +1138,7 @@ app.put('/api/loyalty-config/:botId', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('❌ Error saving loyalty config:', error);
-    res.status(500).json({ error: 'Failed to save loyalty config' });
+    res.status(500).json({ error: 'Не удалось сохранить настройки лояльности.' });
   }
 });
 
@@ -1152,7 +1152,7 @@ app.get('/api/available-promocodes/:botId', async (req, res) => {
     res.json(promoCodes);
   } catch (error) {
     console.error('❌ Error fetching promocodes:', error);
-    res.status(500).json({ error: 'Failed to fetch promocodes' });
+    res.status(500).json({ error: 'Не удалось загрузить промокоды.' });
   }
 });
 
@@ -1182,7 +1182,7 @@ app.post('/api/loyalty-promocodes/:botId/:period', loyaltyPromoCodeUpload.single
         files: req.files,
         file: req.file
       });
-      return res.status(400).json({ error: 'No file uploaded' });
+      return res.status(400).json({ error: 'Файл не загружен.' });
     }
     
     console.log(`[LOYALTY] Файл загружен: ${req.file.originalname}, размер: ${req.file.size} bytes`);
@@ -1495,7 +1495,7 @@ app.delete('/api/loyalty-promocodes/:botId/:period', async (req, res) => {
     res.json({ success: true, message: `Промокоды для периода ${period} удалены` });
   } catch (error) {
     console.error('❌ Error deleting loyalty promocodes:', error);
-    res.status(500).json({ error: 'Failed to delete loyalty promocodes' });
+    res.status(500).json({ error: 'Не удалось удалить промокоды лояльности.' });
   }
 });
 
@@ -1517,7 +1517,7 @@ app.get('/api/active-processes', async (req, res) => {
     });
   } catch (error) {
     console.error('[ACTIVE_PROCESSES] Ошибка получения процессов:', error);
-    res.status(500).json({ error: 'Failed to get active processes', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить список активных процессов.', details: error.message });
   }
 });
 
@@ -1591,7 +1591,7 @@ app.post('/api/stop-all-bots', async (req, res) => {
     });
   } catch (error) {
     console.error('[STOP_ALL] Ошибка остановки ботов:', error);
-    res.status(500).json({ error: 'Failed to stop bots', details: error.message });
+    res.status(500).json({ error: 'Не удалось остановить ботов.', details: error.message });
   }
 });
 
@@ -1666,7 +1666,7 @@ app.post('/api/restore-bots', async (req, res) => {
     });
   } catch (error) {
     console.error('[RESTORE] Ошибка восстановления:', error);
-    res.status(500).json({ error: 'Failed to restore bots', details: error.message });
+    res.status(500).json({ error: 'Не удалось восстановить ботов.', details: error.message });
   }
 });
 
@@ -1674,14 +1674,14 @@ const { buildLoyaltyCsv } = require('./loyaltyExport');
 app.get('/api/export-loyalty-stats/:botId', async (req, res) => {
   const { botId } = req.params;
   try {
-    if (!await Bot.exists({ id: botId })) return res.status(404).json({ error: 'Бота не знайдено.' });
+    if (!await Bot.exists({ id: botId })) return res.status(404).json({ error: 'Бот не найден.' });
     const csv = await buildLoyaltyCsv({ User, LoyaltyConfig, LoyaltyPromoCode }, botId);
     res.set('Cache-Control', 'no-store');
     res.attachment('loyalty-stats-' + encodeURIComponent(botId) + '.csv');
     res.type('text/csv; charset=utf-8').send(csv);
   } catch (error) {
     console.error('Loyalty export failed:', error.name);
-    res.status(503).json({ error: 'Не вдалося створити звіт' });
+    res.status(503).json({ error: 'Не удалось создать отчёт' });
   }
 });
 
@@ -1909,14 +1909,14 @@ async function updateBotConfiguration(req, res, changes) {
   const { id } = req.params;
   await serializeBot(id, async () => {
     const bot = await Bot.findOne({ id }).select('id token isActive studioDraft.blocks editorState.studio.schemaVersion');
-    if (!bot) return res.status(404).json({ error: 'Bot not found' });
+    if (!bot) return res.status(404).json({ error: 'Бот не найден.' });
     const savingScenario = changes.editorState !== undefined;
     if (savingScenario && (!changes.editorState || typeof changes.editorState !== 'object' ||
         Array.isArray(changes.editorState) || Object.hasOwn(changes.editorState, 'studio'))) {
-      return res.status(400).json({ error: 'Некоректний формат сценарію.' });
+      return res.status(400).json({ error: 'Некорректный формат сценария.' });
     }
     if (savingScenario && (bot.studioDraft || bot.editorState?.studio)) {
-      return res.status(409).json({ error: 'Сценарій цього бота редагується в новому конструкторі.' });
+      return res.status(409).json({ error: 'Сценарий этого бота редактируется в новом конструкторе.' });
     }
 
     const tokenChanged = changes.token !== undefined && changes.token !== bot.token;
@@ -1941,7 +1941,7 @@ async function updateBotConfiguration(req, res, changes) {
     const update = savingScenario ? { $set: changes, $inc: { studioRevision: 1 } } : { $set: changes };
     const filter = savingScenario ? { id, studioDraft: { $exists: false }, 'editorState.studio': { $exists: false } } : { id };
     const saved = await Bot.updateOne(filter, update);
-    if (!saved.matchedCount) return res.status(409).json({ error: 'Конфігурацію бота вже змінено. Оновіть сторінку.' });
+    if (!saved.matchedCount) return res.status(409).json({ error: 'Конфигурация бота уже изменена. Обновите страницу.' });
     if (!bot.isActive || (changes.editorState === undefined && !tokenChanged)) {
       return res.json({ success: true, applied: false });
     }
@@ -1993,20 +1993,20 @@ app.put('/api/bots/:id', async (req, res) => {
     const changes = Object.fromEntries(Object.entries({ name, token, editorState }).filter(([, value]) => value !== undefined));
     await updateBotConfiguration(req, res, changes);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update bot' });
+    res.status(500).json({ error: 'Не удалось обновить бота.' });
   }
 });
 
 function botSettings(body) {
   const { name, token, username } = body;
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 70)) {
-    throw Object.assign(new Error('Вкажіть назву бота.'), { status: 400 });
+    throw Object.assign(new Error('Введите название бота.'), { status: 400 });
   }
   if (token !== undefined && (typeof token !== 'string' || !token.trim() || token.length > 128)) {
-    throw Object.assign(new Error('Вкажіть токен Telegram.'), { status: 400 });
+    throw Object.assign(new Error('Укажите токен Telegram.'), { status: 400 });
   }
   if (username !== undefined && (typeof username !== 'string' || !/^(?:[a-zA-Z0-9_]{3,48})?$/.test(username))) {
-    throw Object.assign(new Error('Укажіть Telegram-ім’я латиницею, від 3 символів.'), { status: 400 });
+    throw Object.assign(new Error('Укажите имя в Telegram латиницей, не короче 3 символов.'), { status: 400 });
   }
   return Object.fromEntries(Object.entries({ name: name?.trim(), token: token?.trim(), username })
     .filter(([, value]) => value !== undefined));
@@ -2018,7 +2018,7 @@ app.put('/api/bots/:id/settings', async (req, res) => {
     await updateBotConfiguration(req, res, { ...changes, updatedAt: new Date() });
   } catch (error) {
     if (error.status === 400) return res.status(400).json({ error: error.message });
-    res.status(500).json({ error: 'Failed to update bot settings' });
+    res.status(500).json({ error: 'Не удалось обновить настройки бота.' });
   }
 });
 
@@ -2026,29 +2026,29 @@ app.post('/api/bots/:id/activate', async (req, res) => {
   try {
     await serializeBot(req.params.id, async () => {
       const bot = await Bot.findOne({ id: req.params.id });
-      if (!bot) return res.status(404).json({ error: 'Bot not found' });
-      if (!bot.token) return res.status(400).json({ error: 'Bot token is missing for activation' });
+      if (!bot) return res.status(404).json({ error: 'Бот не найден.' });
+      if (!bot.token) return res.status(400).json({ error: 'Для запуска бота нужен токен.' });
       if (!Array.isArray(bot.editorState?.blocks) || !Array.isArray(bot.editorState.connections)) {
-        return res.status(400).json({ error: 'Invalid editor state' });
+        return res.status(400).json({ error: 'Некорректный сценарий бота.' });
       }
       await Bot.updateOne({ id: bot.id }, { $set: { isActive: true } });
       await startBot(bot);
       res.json({ success: true });
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to activate bot', details: error.message });
+    res.status(500).json({ error: 'Не удалось запустить бота.', details: error.message });
   }
 });
 
 app.post('/api/bots/:id/deactivate', async (req, res) => {
   try {
     await serializeBot(req.params.id, async () => {
-      if (!await Bot.exists({ id: req.params.id })) return res.status(404).json({ error: 'Bot not found' });
+      if (!await Bot.exists({ id: req.params.id })) return res.status(404).json({ error: 'Бот не найден.' });
       await stopBot(req.params.id);
       res.json({ success: true });
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to deactivate bot' });
+    res.status(500).json({ error: 'Не удалось остановить бота.' });
   }
 });
 
@@ -2104,7 +2104,7 @@ app.get('/api/health', async (req, res) => {
       timestamp: new Date().toISOString()
     });
   } catch (error) {
-    res.status(500).json({ error: 'Health check failed', details: error.message });
+    res.status(500).json({ error: 'Не удалось проверить состояние сервиса.', details: error.message });
   }
 });
 
@@ -2116,7 +2116,7 @@ app.get('/api/bots', async (req, res) => {
     
     if (mongoose.connection.readyState !== 1) {
       console.error('[BOT_GET] MongoDB не подключена!');
-      return res.status(500).json({ error: 'MongoDB not connected' });
+      return res.status(500).json({ error: 'Нет подключения к MongoDB.' });
     }
     
     const bots = await Bot.find({});
@@ -2147,7 +2147,7 @@ app.get('/api/bots', async (req, res) => {
     res.json({ bots: botsWithStatus, activeBot: null });
   } catch (error) {
     console.error('[BOT_GET] Ошибка при получении ботов:', error);
-    res.status(500).json({ error: 'Failed to load bots', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить список ботов.', details: error.message });
   }
 });
 
@@ -2156,7 +2156,7 @@ app.get('/api/bots/:id/status', async (req, res) => {
   try {
     const bot = await Bot.findOne({ id: req.params.id });
     if (!bot) {
-      return res.status(404).json({ error: 'Bot not found' });
+      return res.status(404).json({ error: 'Бот не найден.' });
     }
     
     const child = activeProcesses.get(bot.id);
@@ -2169,7 +2169,7 @@ app.get('/api/bots/:id/status', async (req, res) => {
       status: isRunning ? 'running' : 'stopped'
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to get bot status', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить статус бота.', details: error.message });
   }
 });
 
@@ -2177,8 +2177,8 @@ app.get('/api/bots/:id/status', async (req, res) => {
 app.post('/api/bots', async (req, res) => {
   try {
     const { name, token, username } = botSettings(req.body ?? {});
-    if (!name || !token) return res.status(400).json({ error: 'Вкажіть назву бота й токен Telegram.' });
-    if (await Bot.exists({ token })) return res.status(409).json({ error: 'Цей токен уже використовується іншим ботом.' });
+    if (!name || !token) return res.status(400).json({ error: 'Укажите название бота и токен Telegram.' });
+    if (await Bot.exists({ token })) return res.status(409).json({ error: 'Этот токен уже используется другим ботом.' });
     const newBot = {
       id: Date.now().toString(),
       name,
@@ -2208,7 +2208,7 @@ app.post('/api/bots', async (req, res) => {
     
     if (mongoose.connection.readyState !== 1) {
       console.error('[BOT_CREATE] MongoDB не подключена!');
-      return res.status(500).json({ error: 'MongoDB not connected' });
+      return res.status(500).json({ error: 'Нет подключения к MongoDB.' });
     }
     
     const createdBot = await Bot.create(newBot);
@@ -2226,7 +2226,7 @@ app.post('/api/bots', async (req, res) => {
   } catch (error) {
     if (error.status === 400) return res.status(400).json({ error: error.message });
     console.error('Failed to create bot:', error.name);
-    res.status(500).json({ error: 'Failed to create bot' });
+    res.status(500).json({ error: 'Не удалось создать бота.' });
   }
 });
 
@@ -2235,11 +2235,11 @@ app.get('/api/bots/:id', async (req, res) => {
   try {
     const bot = await Bot.findOne({ id: req.params.id });
     if (!bot) {
-      return res.status(404).json({ error: 'Bot not found' });
+      return res.status(404).json({ error: 'Бот не найден.' });
     }
     res.json(bot);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to load bot', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить бота.', details: error.message });
   }
 });
 
@@ -2250,7 +2250,7 @@ app.delete('/api/bots/:id', async (req, res) => {
     const bot = await Bot.findOne({ id: botId });
     if (!bot) {
       console.error('Bot not found for deletion:', botId);
-      return res.status(404).json({ error: 'Bot not found' });
+      return res.status(404).json({ error: 'Бот не найден.' });
     }
     console.log('Deleting bot:', botId);
     try {
@@ -2335,11 +2335,11 @@ app.delete('/api/bots/:id', async (req, res) => {
       res.json({ success: true });
     } catch (deleteError) {
       console.error('Error deleting bot or related data:', deleteError);
-      res.status(500).json({ error: 'Failed to delete bot or related data', details: deleteError.message });
+      res.status(500).json({ error: 'Не удалось удалить бота или связанные данные.', details: deleteError.message });
     }
   } catch (error) {
     console.error('Error in delete endpoint:', error);
-    res.status(500).json({ error: 'Failed to delete bot', details: error.message });
+    res.status(500).json({ error: 'Не удалось удалить бота.', details: error.message });
   }
 });
 
@@ -2427,7 +2427,7 @@ app.post('/api/export-quiz-stats', async (req, res) => {
       'ID пользователя',
       'Имя пользователя',
       'Фамилия пользователя',
-      'Username',
+      'Логин Telegram',
       'Дата попытки',
       'Результат',
       'Баллы',
@@ -2559,7 +2559,7 @@ app.post('/api/export-trivia-stats', async (req, res) => {
       'ID пользователя',
       'Имя',
       'Фамилия',
-      'Username',
+      'Логин Telegram',
       'Ответ',
       'Результат',
       'Ваучер',
@@ -2606,20 +2606,20 @@ app.get('/api/test-excel', async (req, res) => {
     } catch (excelError) {
       console.error('❌ Error loading ExcelJS library:', excelError);
       return res.status(500).json({ 
-        error: 'ExcelJS library not available',
+        error: 'Библиотека ExcelJS недоступна.',
         details: excelError.message 
       });
     }
     
     // Создаем простой тестовый файл
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('Test');
+    const worksheet = workbook.addWorksheet('Проверка');
     
     worksheet.columns = [
-      { header: 'Test Column', key: 'test', width: 15 }
+      { header: 'Тестовый столбец', key: 'test', width: 15 }
     ];
     
-    worksheet.addRow({ test: 'Test Data' });
+    worksheet.addRow({ test: 'Тестовые данные' });
     
     const buffer = await workbook.xlsx.writeBuffer();
     console.log('✅ Test XLSX file generated successfully');
@@ -2631,7 +2631,7 @@ app.get('/api/test-excel', async (req, res) => {
   } catch (error) {
     console.error('❌ Error in test Excel endpoint:', error);
     res.status(500).json({ 
-      error: 'Test failed',
+      error: 'Проверка не пройдена.',
       details: error.message 
     });
   }
@@ -2685,7 +2685,7 @@ app.get('/api/system-stats', async (req, res) => {
     });
   } catch (error) {
     console.error('Error getting system stats:', error);
-    res.status(500).json({ error: 'Failed to get system stats' });
+    res.status(500).json({ error: 'Не удалось получить статистику системы.' });
   }
 });
 
@@ -3620,7 +3620,7 @@ app.get('/api/statistics/sources/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении статистики:', error);
-    res.status(500).json({ error: 'Failed to get statistics', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить статистику.', details: error.message });
   }
 });
 
@@ -3764,7 +3764,7 @@ app.get('/api/statistics/users/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении списка пользователей:', error);
-    res.status(500).json({ error: 'Failed to get users list', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить список пользователей.', details: error.message });
   }
 });
 
@@ -3816,7 +3816,7 @@ app.get('/api/statistics/active-users/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении активных пользователей:', error);
-    res.status(500).json({ error: 'Failed to get active users', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить список активных пользователей.', details: error.message });
   }
 });
 
@@ -3843,7 +3843,7 @@ app.get('/api/statistics/popular-blocks/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении популярных блоков:', error);
-    res.status(500).json({ error: 'Failed to get popular blocks', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить популярные блоки.', details: error.message });
   }
 });
 
@@ -3876,7 +3876,7 @@ app.get('/api/statistics/popular-buttons/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении популярных кнопок:', error);
-    res.status(500).json({ error: 'Failed to get popular buttons', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить популярные кнопки.', details: error.message });
   }
 });
 
@@ -3888,7 +3888,7 @@ app.get('/api/statistics/user-path/:botId/:userId', async (req, res) => {
     
     const user = await User.findOne({ botId, userId: parseInt(userId) });
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return res.status(404).json({ error: 'Пользователь не найден.' });
     }
     
     // Получаем маршрут пользователя, отсортированный по времени
@@ -3942,7 +3942,7 @@ app.get('/api/statistics/user-path/:botId/:userId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении маршрута пользователя:', error);
-    res.status(500).json({ error: 'Failed to get user path', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить путь пользователя.', details: error.message });
   }
 });
 
@@ -3983,7 +3983,7 @@ app.get('/api/statistics/daily/:botId', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при получении ежедневной статистики:', error);
-    res.status(500).json({ error: 'Failed to get daily statistics', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить статистику по дням.', details: error.message });
   }
 });
 
@@ -4206,7 +4206,7 @@ app.post('/api/statistics/export/:botId', async (req, res) => {
     // Лист 4: Топ пользователей
     const topUsersSheet = workbook.addWorksheet('Топ пользователей');
     topUsersSheet.columns = [
-      { header: 'User ID', key: 'userId', width: 15 },
+      { header: 'ID пользователя', key: 'userId', width: 15 },
       { header: 'Источник', key: 'source', width: 20 },
       { header: 'Активное время (часы)', key: 'activeTime', width: 20 },
       { header: 'Промокоды', key: 'promoCodes', width: 15 },
@@ -4242,7 +4242,7 @@ app.post('/api/statistics/export/:botId', async (req, res) => {
     res.send(buffer);
   } catch (error) {
     console.error('❌ Ошибка при экспорте статистики:', error);
-    res.status(500).json({ error: 'Failed to export statistics', details: error.message });
+    res.status(500).json({ error: 'Не удалось экспортировать статистику.', details: error.message });
   }
 });
 
@@ -4293,7 +4293,7 @@ app.get('/api/bots/:id/full', async (req, res) => {
     const botId = req.params.id;
     const bot = await Bot.findOne({ id: botId });
     if (!bot) {
-      return res.status(404).json({ error: 'Bot not found' });
+      return res.status(404).json({ error: 'Бот не найден.' });
     }
     const users = await User.find({ botId });
     const quizStats = await QuizStats.find({ botId });
@@ -4301,7 +4301,7 @@ app.get('/api/bots/:id/full', async (req, res) => {
     const loyalties = await Loyalty.find({ botId });
     res.json({ bot, users, quizStats, promoCodes, loyalties });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to load full bot info', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить данные бота.', details: error.message });
   }
 });
 
@@ -4312,7 +4312,7 @@ const giveawayKey = (botId, giveawayId) => JSON.stringify([botId, giveawayId]);
 
 app.use('/api/giveaways/:botId/:giveawayId', (req, res, next) => {
   if (req.method !== 'GET' && giveawayPublications.has(giveawayKey(req.params.botId, req.params.giveawayId))) {
-    return res.status(409).json({ error: 'Giveaway publication is already in progress' });
+    return res.status(409).json({ error: 'Розыгрыш уже публикуется.' });
   }
   next();
 });
@@ -4327,31 +4327,31 @@ app.get('/api/giveaways/:botId', async (req, res) => {
     res.json({ success: true, giveaways });
   } catch (error) {
     console.error('❌ Ошибка при получении розыгрышей:', error);
-    res.status(500).json({ error: 'Failed to get giveaways', details: error.message });
+    res.status(500).json({ error: 'Не удалось получить список розыгрышей.', details: error.message });
   }
 });
 
 app.get('/api/giveaways/:botId/:giveawayId', async (req, res) => {
   const { botId, giveawayId } = req.params;
-  if (!mongoose.isObjectIdOrHexString(giveawayId)) return res.status(404).json({ error: 'Giveaway not found' });
+  if (!mongoose.isObjectIdOrHexString(giveawayId)) return res.status(404).json({ error: 'Розыгрыш не найден.' });
   try {
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId }).maxTimeMS(5000).lean();
-    if (!giveaway) return res.status(404).json({ error: 'Giveaway not found' });
+    if (!giveaway) return res.status(404).json({ error: 'Розыгрыш не найден.' });
     res.json({ success: true, giveaway });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to get giveaway' });
+    res.status(500).json({ error: 'Не удалось загрузить розыгрыш.' });
   }
 });
 
 app.delete('/api/giveaways/:botId/:giveawayId', async (req, res) => {
   const { botId, giveawayId } = req.params;
-  if (!mongoose.isObjectIdOrHexString(giveawayId)) return res.status(404).json({ error: 'Giveaway not found' });
+  if (!mongoose.isObjectIdOrHexString(giveawayId)) return res.status(404).json({ error: 'Розыгрыш не найден.' });
   try {
     const result = await Giveaway.deleteOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
-    if (!result.deletedCount) return res.status(409).json({ error: 'Only draft giveaways can be deleted' });
+    if (!result.deletedCount) return res.status(409).json({ error: 'Можно удалять только черновики розыгрышей.' });
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to delete giveaway' });
+    res.status(500).json({ error: 'Не удалось удалить розыгрыш.' });
   }
 });
 
@@ -4360,7 +4360,7 @@ app.post('/api/giveaways/:botId', async (req, res) => {
   try {
     const { botId } = req.params;
     const { name, prizes, description, selectedChannels, colorPalette } = req.body;
-    if (!await Bot.exists({ id: botId })) return res.status(404).json({ error: 'Bot not found' });
+    if (!await Bot.exists({ id: botId })) return res.status(404).json({ error: 'Бот не найден.' });
     
     // Конвертируем старый формат (place) в новый (placeStart/placeEnd) для обратной совместимости
     let prizesArray = prizes || [];
@@ -4411,7 +4411,7 @@ app.post('/api/giveaways/:botId', async (req, res) => {
     res.json({ success: true, giveaway });
   } catch (error) {
     console.error('❌ Ошибка при создании розыгрыша:', error);
-    res.status(500).json({ error: 'Failed to create giveaway', details: error.message });
+    res.status(500).json({ error: 'Не удалось создать розыгрыш.', details: error.message });
   }
 });
 
@@ -4423,11 +4423,11 @@ app.put('/api/giveaways/:botId/:giveawayId', async (req, res) => {
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId });
     if (!giveaway) {
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     if (giveaway.status === 'completed' || (giveaway.publicationResults.some(result => result.success) &&
         [name, prizes, description, colorPalette, clearBackground].some(value => value !== undefined))) {
-      return res.status(409).json({ error: 'Giveaway results have already been sent' });
+      return res.status(409).json({ error: 'Результаты розыгрыша уже отправлены.' });
     }
     
     const updateData = {
@@ -4491,7 +4491,7 @@ app.put('/api/giveaways/:botId/:giveawayId', async (req, res) => {
     res.json({ success: true, giveaway: updatedGiveaway });
   } catch (error) {
     console.error('❌ Ошибка при обновлении розыгрыша:', error);
-    res.status(500).json({ error: 'Failed to update giveaway', details: error.message });
+    res.status(500).json({ error: 'Не удалось обновить розыгрыш.', details: error.message });
   }
 });
 
@@ -4555,12 +4555,12 @@ app.post('/api/giveaways/:botId/:giveawayId/upload', giveawayUpload.single('file
     const { botId, giveawayId } = req.params;
     
     if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' });
+      return res.status(400).json({ error: 'Файл не загружен.' });
     }
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
     if (!giveaway) {
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     
     const participants = await importGiveawayParticipants(req.file.buffer.toString('utf8'), ids =>
@@ -4574,7 +4574,7 @@ app.post('/api/giveaways/:botId/:giveawayId/upload', giveawayUpload.single('file
   } catch (error) {
     if (error instanceof RangeError) return res.status(400).json({ error: error.message });
     console.error('❌ Ошибка при загрузке CSV:', error);
-    res.status(500).json({ error: 'Failed to upload CSV', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить CSV.', details: error.message });
   }
 });
 
@@ -4582,19 +4582,19 @@ app.post('/api/giveaways/:botId/:giveawayId/participants/audience', async (req, 
   const { botId, giveawayId } = req.params;
   try {
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
-    if (!giveaway) return res.status(404).json({ error: 'Giveaway not found' });
+    if (!giveaway) return res.status(404).json({ error: 'Розыгрыш не найден.' });
     const users = await User.find({ botId }).select('userId username firstName lastName').limit(MAX_PARTICIPANTS + 1).maxTimeMS(10000).lean();
     const participants = new Map(giveaway.participants.map(person => [person.userId, person]));
     for (const { userId, username, firstName, lastName } of users) {
       if (!participants.has(userId)) participants.set(userId, { userId, username, firstName, lastName, weight: 1 });
     }
-    if (participants.size > MAX_PARTICIPANTS) return res.status(400).json({ error: 'Too many giveaway participants' });
+    if (participants.size > MAX_PARTICIPANTS) return res.status(400).json({ error: 'Список участников слишком большой.' });
     giveaway.participants = [...participants.values()];
     giveaway.updatedAt = new Date();
     await giveaway.save();
     res.json({ success: true, giveaway });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update giveaway participants' });
+    res.status(500).json({ error: 'Не удалось обновить список участников.' });
   }
 });
 
@@ -4604,12 +4604,12 @@ app.patch('/api/giveaways/:botId/:giveawayId/participants/:userId', async (req, 
   const { weight, remove } = req.body;
   if (!Number.isSafeInteger(userId) || userId <= 0 || (remove !== true &&
       (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > Number.MAX_SAFE_INTEGER))) {
-    return res.status(400).json({ error: 'Invalid giveaway participant' });
+    return res.status(400).json({ error: 'Некорректные данные участника розыгрыша.' });
   }
   try {
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
     const participant = giveaway?.participants.find(person => person.userId === userId);
-    if (!participant) return res.status(404).json({ error: 'Giveaway participant not found' });
+    if (!participant) return res.status(404).json({ error: 'Участник розыгрыша не найден.' });
     if (remove === true) {
       giveaway.participants = giveaway.participants.filter(person => person.userId !== userId);
       removeUnavailableWinners(giveaway);
@@ -4620,7 +4620,7 @@ app.patch('/api/giveaways/:botId/:giveawayId/participants/:userId', async (req, 
     await giveaway.save();
     res.json({ success: true, giveaway });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update giveaway participants' });
+    res.status(500).json({ error: 'Не удалось обновить список участников.' });
   }
 });
 
@@ -4630,7 +4630,7 @@ app.post('/api/giveaways/:botId/:giveawayId/upload-background', giveawayImageUpl
     const { botId, giveawayId } = req.params;
     
     if (!req.file) {
-      return res.status(400).json({ error: 'No image uploaded' });
+      return res.status(400).json({ error: 'Изображение не загружено.' });
     }
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
@@ -4639,7 +4639,7 @@ app.post('/api/giveaways/:botId/:giveawayId/upload-background', giveawayImageUpl
       if (req.file.path) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     
     // Удаляем старое изображение, если оно было
@@ -4677,7 +4677,7 @@ app.post('/api/giveaways/:botId/:giveawayId/upload-background', giveawayImageUpl
         console.error('⚠️ Ошибка удаления файла при ошибке:', err);
       }
     }
-    res.status(500).json({ error: 'Failed to upload background image', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить фоновое изображение.', details: error.message });
   }
 });
 
@@ -4696,7 +4696,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
     });
     
     if (!req.file) {
-      return res.status(400).json({ error: 'No image uploaded' });
+      return res.status(400).json({ error: 'Изображение не загружено.' });
     }
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
@@ -4705,7 +4705,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
       if (req.file.path) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     
     console.log('📸 [PRIZE_IMAGE] Розыгрыш найден:', {
@@ -4719,7 +4719,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
       if (req.file.path) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(400).json({ error: 'Invalid prize index' });
+      return res.status(400).json({ error: 'Некорректный номер приза.' });
     }
     
     if (!giveaway.prizes || !Array.isArray(giveaway.prizes) || prizeIdx >= giveaway.prizes.length) {
@@ -4732,7 +4732,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
       if (req.file.path) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(404).json({ error: `Prize not found at index ${prizeIdx}. Total prizes: ${giveaway.prizes ? giveaway.prizes.length : 0}` });
+      return res.status(404).json({ error: `Нет приза с индексом ${prizeIdx}. Всего призов: ${giveaway.prizes ? giveaway.prizes.length : 0}` });
     }
     
     // Удаляем старое изображение приза, если оно было
@@ -4766,7 +4766,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
       if (req.file.path) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(404).json({ error: 'Prize not found at index ' + prizeIdx });
+      return res.status(404).json({ error: 'Нет приза с индексом ' + prizeIdx });
     }
     
     // Создаем новый массив призов с обновленным изображением
@@ -4816,7 +4816,7 @@ app.post('/api/giveaways/:botId/:giveawayId/prize/:prizeIndex/upload-image', pri
         console.error('⚠️ Ошибка удаления файла при ошибке:', err);
       }
     }
-    res.status(500).json({ error: 'Failed to upload prize image', details: error.message });
+    res.status(500).json({ error: 'Не удалось загрузить изображение приза.', details: error.message });
   }
 });
 
@@ -4828,11 +4828,11 @@ app.post('/api/giveaways/:botId/:giveawayId/random-winners', async (req, res) =>
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId, status: 'draft', 'publicationResults.success': { $ne: true } });
     if (!giveaway) {
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     
     if (!giveaway.participants || giveaway.participants.length === 0) {
-      return res.status(400).json({ error: 'No participants loaded' });
+      return res.status(400).json({ error: 'Участники не загружены.' });
     }
     
     // Используем призы из запроса или из БД
@@ -4949,7 +4949,7 @@ app.post('/api/giveaways/:botId/:giveawayId/random-winners', async (req, res) =>
     res.json({ success: true, prizes: updatedPrizes });
   } catch (error) {
     console.error('❌ Ошибка при выборе победителей:', error);
-    res.status(500).json({ error: 'Failed to select winners', details: error.message });
+    res.status(500).json({ error: 'Не удалось выбрать победителей.', details: error.message });
   }
 });
 
@@ -4958,7 +4958,7 @@ app.post('/api/giveaways/:botId/:giveawayId/random-winners', async (req, res) =>
 app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
   const { botId, giveawayId } = req.params;
   const lock = giveawayKey(botId, giveawayId);
-  if (giveawayPublications.has(lock)) return res.status(409).json({ error: 'Giveaway publication is already in progress' });
+  if (giveawayPublications.has(lock)) return res.status(409).json({ error: 'Розыгрыш уже публикуется.' });
   giveawayPublications.add(lock);
   let renderDir;
   try {
@@ -4966,15 +4966,15 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
     
     const giveaway = await Giveaway.findOne({ _id: giveawayId, botId });
     if (!giveaway) {
-      return res.status(404).json({ error: 'Giveaway not found' });
+      return res.status(404).json({ error: 'Розыгрыш не найден.' });
     }
     
     if (giveaway.status === 'completed') {
-      return res.status(409).json({ error: 'Giveaway is already published' });
+      return res.status(409).json({ error: 'Розыгрыш уже опубликован.' });
     }
     if (!Array.isArray(selectedChannels) || !selectedChannels.length ||
         selectedChannels.some(channel => typeof channel !== 'string' || !/^(?:@[a-z\d_]+|-\d+)$/i.test(channel))) {
-      return res.status(400).json({ error: 'Invalid giveaway channels' });
+      return res.status(400).json({ error: 'Укажите @имена или ID каналов через запятую.' });
     }
     const destinations = [...new Set(selectedChannels)];
     const deliveries = new Map(giveaway.publicationResults.map(result => [result.channelId, result.toObject()]));
@@ -5154,12 +5154,12 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
     }, 0);
     if (!prizeCount || winnersWithPrizes.length !== prizeCount ||
         new Set(winnersWithPrizes.map(winner => winner.userId)).size !== prizeCount) {
-      return res.status(400).json({ error: 'No winners selected. Please select winners first.' });
+      return res.status(400).json({ error: 'Укажите название и заполните все призовые места, чтобы создать видео или опубликовать результаты.' });
     }
     
     const bot = await Bot.findOne({ id: botId });
     if (!bot || !bot.token) {
-      return res.status(404).json({ error: 'Bot not found or token missing' });
+      return res.status(404).json({ error: 'Бот не найден или не указан токен.' });
     }
     
     // Генерируем видео рулетки
@@ -5497,7 +5497,7 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Ошибка при отправке результатов:', error);
-    res.status(500).json({ error: 'Failed to publish results', details: error.message });
+    res.status(500).json({ error: 'Не удалось опубликовать результаты.', details: error.message });
   } finally {
     if (renderDir) await fsPromises.rm(renderDir, { recursive: true, force: true }).catch(() => {});
     giveawayPublications.delete(lock);

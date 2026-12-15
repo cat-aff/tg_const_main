@@ -215,7 +215,7 @@ func legacyQuestions(b doc) []any {
 
 type edge struct{ from, button string }
 
-var titles = map[string]string{"start": "Старт", "message": "Повідомлення", "quiz": "Квіз", "trivia": "Вікторина"}
+var titles = map[string]string{"start": "Старт", "message": "Сообщение", "quiz": "Квиз", "trivia": "Викторина"}
 
 func legacyBlock(b doc, i int, origin map[string]float64, links map[edge]string) doc {
 	key, typ := id(b["id"]), str(b["type"])

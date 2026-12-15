@@ -2,7 +2,7 @@ import { webUrl } from '../../src/domain.js';
 import { assets, documentTime, id, key, list, text } from './values.js';
 
 const colors = ['violet', 'blue', 'amber', 'teal', 'pink'];
-const titles = { start: 'Старт', message: 'Повідомлення', quiz: 'Квіз', trivia: 'Вікторина' };
+const titles = { start: 'Старт', message: 'Сообщение', quiz: 'Квиз', trivia: 'Викторина' };
 
 function position(value) {
   return Number.isFinite(value) ? value : null;

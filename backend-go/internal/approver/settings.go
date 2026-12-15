@@ -24,8 +24,8 @@ import (
 )
 
 var (
-	changed    = failure(409, "Налаштування ApproverBot змінилися. Оновіть сторінку.")
-	badSeal    = failure(503, "Не вдалося розшифрувати ключ ApproverBot. Збережіть його знову.")
+	changed    = failure(409, "Настройки ApproverBot изменились. Обновите страницу.")
+	badSeal    = failure(503, "Не удалось расшифровать ключ ApproverBot. Сохраните его снова.")
 	settingsID = doc{"_id": "approver"}
 	bearer     = regexp.MustCompile(`(?i)^Bearer[ \t]+`)
 	keyPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
@@ -207,9 +207,9 @@ func (s *Service) input(raw doc) (string, []string, error) {
 	}
 	key = bearer.ReplaceAllString(strings.TrimSpace(key), "")
 	if len(key) > 4096 || !keyPattern.MatchString(key) {
-		return "", nil, failure(400, "Вставте чинний Bearer-ключ ApproverBot.")
+		return "", nil, failure(400, "Вставьте действующий Bearer-ключ ApproverBot.")
 	}
-	badChannels := failure(400, "Вкажіть коректні ID каналів ApproverBot.")
+	badChannels := failure(400, "Укажите корректные ID каналов ApproverBot.")
 	text, ok := raw["channelIds"].(string)
 	if !ok && raw["channelIds"] != nil || telegram.UTF16Length(text) > 4000 {
 		return "", nil, badChannels

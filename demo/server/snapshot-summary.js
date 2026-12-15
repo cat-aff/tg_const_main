@@ -52,7 +52,7 @@ export async function snapshotSummary(db, params) {
   const start = date(params.get('start')), end = date(params.get('end'));
   const bot = params.get('bot');
   if (!start || !end || end < start || (+end - +start) / dayMs > 365 || bot?.length > 100) {
-    throw new WorkspaceError(400, 'Некоректний період статистики.');
+    throw new WorkspaceError(400, 'Некорректный период статистики.');
   }
   const { daily, distinct } = await summaryRows(db, start, end, bot ? { botId: bot } : {}, [
     { $group: { _id: { botId: '$botId', userId: '$userId' } } },

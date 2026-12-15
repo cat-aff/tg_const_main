@@ -130,7 +130,7 @@ func parseFilters(r *http.Request, interactive bool) (filters, error) {
 	}
 	validStatus := out.status == "all" || out.status == "used" || out.status == "available" || out.status == "protected" && interactive
 	if err != nil || out.page < 1 || out.page > 10000 || !validStatus || telegram.UTF16Length(q.Get("search")) > 128 || len(q["search"]) > 1 || len(q["status"]) > 1 || len(q["page"]) > 1 {
-		return filters{}, failure{400, "Некоректний фільтр ваучерів."}
+		return filters{}, failure{400, "Некорректный фильтр ваучеров."}
 	}
 	return out, nil
 }

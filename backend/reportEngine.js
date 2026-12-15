@@ -10,7 +10,7 @@ function createReportEngine(env) {
     try {
       return await post(path, input, db.databaseName);
     } catch (error) {
-      if (error.statusCode === 400) throw studioError(400, 'Некоректний період статистики.');
+      if (error.statusCode === 400) throw studioError(400, 'Некорректный период статистики.');
       if (error.statusCode === 504) error.code = 50;
       throw error;
     }

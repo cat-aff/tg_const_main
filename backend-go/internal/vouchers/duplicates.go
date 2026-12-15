@@ -112,7 +112,7 @@ func (s service) release(ctx context.Context, bot string) ([]doc, int, error) {
 			filter := doc{"_id": row["_id"], "botId": bot, "period": d.period, "activated": true, "activatedBy": d.user, "activatedAt": row["activatedAt"], "allocationKey": row["allocationKey"]}
 			result, err := c.UpdateOne(ctx, filter, doc{"$set": doc{"activated": false, "activatedBy": nil, "activatedAt": nil}, "$unset": doc{"allocationKey": 1}})
 			if err != nil || result.ModifiedCount != 1 {
-				item["status"], item["error"] = "error", "Запис змінився або недоступний."
+				item["status"], item["error"] = "error", "Запись изменилась или недоступна."
 			} else {
 				item["status"] = "deactivated"
 				cleaned++
@@ -146,7 +146,7 @@ func (s service) cleanupAll(r *http.Request) (any, error) {
 		cleaned += n
 		if err != nil || n != len(rows) {
 			failed++
-			results = append(results, doc{"botId": id, "status": "error", "error": "Не вдалося завершити очищення."})
+			results = append(results, doc{"botId": id, "status": "error", "error": "Не удалось завершить очистку."})
 		} else if n > 0 {
 			results = append(results, doc{"botId": id, "duplicatesFound": n, "status": "cleaned"})
 		}

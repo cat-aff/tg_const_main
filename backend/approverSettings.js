@@ -50,7 +50,7 @@ function createApproverSettings({ database, secret, createClient = createApprove
     if (!doc?.encryptedKey) return undefined;
     let key;
     try { key = unseal(doc.encryptedKey); }
-    catch { throw studioError(503, 'Не вдалося розшифрувати ключ ApproverBot. Збережіть його знову.'); }
+    catch { throw studioError(503, 'Не удалось расшифровать ключ ApproverBot. Сохраните его снова.'); }
     const client = createClient({ key, channels: new Map(doc.channels) });
     cached = { encryptedKey: doc.encryptedKey, client };
     return client;
@@ -61,12 +61,12 @@ function createApproverSettings({ database, secret, createClient = createApprove
     const rawChannels = body?.channelIds ?? '';
     const key = typeof rawKey === 'string' && rawKey.length <= 4103 ? rawKey.trim().replace(/^Bearer[ \t]+/i, '') : '';
     if (!/^[A-Za-z0-9._~+/=-]{1,4096}$/.test(key)) {
-      throw studioError(400, 'Вставте чинний Bearer-ключ ApproverBot.');
+      throw studioError(400, 'Вставьте действующий Bearer-ключ ApproverBot.');
     }
     const ids = typeof rawChannels === 'string' && rawChannels.length <= 4000
       ? [...new Set(rawChannels.split(/[\s,]+/).filter(Boolean))] : null;
     if (!ids || !ids.every(id => referralChannelPattern.test(id))) {
-      throw studioError(400, 'Вкажіть коректні ID каналів ApproverBot.');
+      throw studioError(400, 'Укажите корректные ID каналов ApproverBot.');
     }
     const previous = await read();
     const selected = ids.length ? new Map(ids.map(id => [id, defaultChannels.get(id) ?? id])) : defaultChannels;
@@ -81,10 +81,10 @@ function createApproverSettings({ database, secret, createClient = createApprove
       if (!previous) await collection().insertOne({ ...filter, ...doc });
       else {
         const result = await collection().updateOne({ ...filter, encryptedKey: previous.encryptedKey }, { $set: doc });
-        if (!result.matchedCount) throw studioError(409, 'Налаштування ApproverBot змінилися. Оновіть сторінку.');
+        if (!result.matchedCount) throw studioError(409, 'Настройки ApproverBot изменились. Обновите страницу.');
       }
     } catch (error) {
-      if (error.code === 11000) throw studioError(409, 'Налаштування ApproverBot змінилися. Оновіть сторінку.');
+      if (error.code === 11000) throw studioError(409, 'Настройки ApproverBot изменились. Обновите страницу.');
       throw error;
     }
     clear();
@@ -106,7 +106,7 @@ function createApproverSettings({ database, secret, createClient = createApprove
 function createApproverSettingsRouter(settings, changed) {
   const router = express.Router();
   router.use((req, res, next) => {
-    if (req.adminAccount?.role !== 'superadmin') return res.status(403).json({ error: 'Доступ обмежено.' });
+    if (req.adminAccount?.role !== 'superadmin') return res.status(403).json({ error: 'Доступ ограничен.' });
     next();
   });
   router.use(express.json({ limit: '16kb' }));
@@ -126,11 +126,11 @@ function createApproverSettingsRouter(settings, changed) {
   }));
   router.use((error, req, res, next) => {
     if (error.type === 'entity.parse.failed' || error.status === 413) {
-      return res.status(400).json({ error: 'Некоректний запит налаштувань ApproverBot.' });
+      return res.status(400).json({ error: 'Некорректный запрос настроек ApproverBot.' });
     }
     if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('ApproverBot settings failed:', error.name);
-    return res.status(503).json({ error: 'Не вдалося зберегти налаштування ApproverBot.' });
+    return res.status(503).json({ error: 'Не удалось сохранить настройки ApproverBot.' });
   });
   return router;
 }

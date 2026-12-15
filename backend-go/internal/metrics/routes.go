@@ -36,7 +36,7 @@ type requestError struct {
 
 func (e requestError) Error() string { return e.message }
 
-var badFilter = requestError{400, "Некоректний фільтр."}
+var badFilter = requestError{400, "Некорректный фильтр."}
 
 const pageSize = 30
 
@@ -86,9 +86,9 @@ func handle(fn route) http.HandlerFunc {
 			case errors.Is(err, reports.ErrInvalidPeriod):
 				web.Error(w, 400, err.Error())
 			case mongo.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded):
-				web.Error(w, 504, "Не вдалося завантажити статистику.")
+				web.Error(w, 504, "Не удалось загрузить статистику.")
 			default:
-				web.Error(w, 503, "Не вдалося завантажити статистику.")
+				web.Error(w, 503, "Не удалось загрузить статистику.")
 			}
 			return
 		}
@@ -174,7 +174,7 @@ var digits = regexp.MustCompile("^[0-9]+$")
 func telegramID(s string) (int64, error) {
 	id, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || !digits.MatchString(s) || id >= 1<<53 {
-		return 0, requestError{400, "Некоректний користувач."}
+		return 0, requestError{400, "Некорректный пользователь."}
 	}
 	return id, nil
 }

@@ -204,7 +204,7 @@ func (s *service) legacyPaths(r *http.Request) (any, error) {
 	var person doc
 	if err = s.db.Collection("users").FindOne(r.Context(), filter).Decode(&person); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil, requestError{404, "User not found"}
+			return nil, requestError{404, "Пользователь не найден."}
 		}
 		return nil, err
 	}
