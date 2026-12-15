@@ -137,6 +137,16 @@ function createStudioRuntime(studio, keyboardRules, messageParts) {
   }
 
   return {
+    async render(block, options, text, formatted, renderer) {
+      const result = renderer && await renderer.render({ text, formatted,
+        navigation: { block, options, revision: studio.revision } });
+      if (result) {
+        const { callbacks: actions, ...navigation } = result.navigation;
+        for (const [key, action] of Object.entries(actions || {})) callbacks.set(key, action);
+        return { navigation, html: result.html };
+      }
+      return { navigation: keyboard(block, options), html: formatStudioMessage(text, formatted, messageParts) };
+    },
     block: id => blocks.get(String(id)),
     callback: data => callbacks.get(data),
     format: (value, formatted) => formatStudioMessage(value, formatted, messageParts),
@@ -164,16 +174,22 @@ function telegramMarkup(keyboard, inlineKeyboard, preferences = {}, removeReply 
   return { reply, inline, force };
 }
 
-function availableMedia(files, uploadsDir) {
+function availableFiles(files, uploadsDir) {
   return (files || []).flatMap(file => {
     const filename = file?.filename;
     if (typeof filename !== 'string' || filename !== basename(filename) || /[\\/]/.test(filename) ||
         filename === '.' || filename === '..') return [];
     const path = join(uploadsDir, filename);
     if (!existsSync(path)) return [];
-    const kind = file.mimetype?.split('/', 1)[0];
+    return [{ filename, mimetype: file.mimetype, path }];
+  });
+}
+
+function availableMedia(files, uploadsDir) {
+  return availableFiles(files, uploadsDir).map(({ filename, mimetype, path }) => {
+    const kind = mimetype?.split('/', 1)[0];
     const type = { image: 'photo', video: 'video', audio: 'audio' }[kind] || 'document';
-    return [{ type, media: { source: path, filename } }];
+    return { type, media: { source: path, filename } };
   });
 }
 
@@ -257,6 +273,6 @@ function splitTelegramHtml(html) {
 }
 
 module.exports = {
-  callbackMatches, createStudioRuntime, escapeTelegramHtml, formatLegacyMessage, formatStudioMessage,
+  availableFiles, callbackMatches, createStudioRuntime, escapeTelegramHtml, formatLegacyMessage, formatStudioMessage,
   isSystemLabel, sendTelegramMessage, systemLabels, telegramMarkup, telegramResultMessage,
 };

@@ -23,17 +23,12 @@ type machine struct {
 	callbacks                map[string]action
 }
 
-// Replay accepts one published editorState and one user's ordered updates.
-// A successful quiz or trivia step is a reward intent only.
-func Replay(r Request) (Result, error) {
-	if len(r.Updates) == 0 || len(r.Updates) > 1000 {
-		return Result{}, ErrInvalid
-	}
+func newMachine(r Request) (*machine, error) {
 	blocks, commands, err := r.EditorState.compile()
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	m := machine{blocks: blocks, commands: commands, studio: len(r.EditorState.Studio.Blocks) > 0,
+	m := &machine{blocks: blocks, commands: commands, studio: len(r.EditorState.Studio.Blocks) > 0,
 		revision: r.EditorState.Studio.Revision, loyalty: r.LoyaltyEnabled, completed: map[ID]bool{}}
 	for _, id := range r.CompletedQuizzes {
 		if blocks[ID(id)].Type == "quiz" {
@@ -45,13 +40,38 @@ func Replay(r Request) (Result, error) {
 			m.completed[ID(id)] = true
 		}
 	}
+	return m, nil
+}
+
+func (u Update) valid() bool {
+	return (u.Text == "") != (u.CallbackData == "")
+}
+
+func (m *machine) advance(u Update) (Step, error) {
+	if !u.valid() {
+		return Step{}, ErrInvalid
+	}
+	step := m.apply(u)
+	step.BlockID = string(m.current)
+	return step, nil
+}
+
+// Replay accepts one published editorState and one user's ordered updates.
+// A successful quiz or trivia step is a reward intent only.
+func Replay(r Request) (Result, error) {
+	if len(r.Updates) == 0 || len(r.Updates) > 1000 {
+		return Result{}, ErrInvalid
+	}
+	m, err := newMachine(r)
+	if err != nil {
+		return Result{}, err
+	}
 	result := Result{Steps: make([]Step, 0, len(r.Updates))}
 	for _, u := range r.Updates {
-		if (u.Text == "") == (u.CallbackData == "") {
-			return Result{}, ErrInvalid
+		step, err := m.advance(u)
+		if err != nil {
+			return Result{}, err
 		}
-		step := m.apply(u)
-		step.BlockID = string(m.current)
 		result.Steps = append(result.Steps, step)
 	}
 	return result, nil

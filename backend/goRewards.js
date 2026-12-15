@@ -1,8 +1,6 @@
 // Temporary boundary for migrating one bot at a time. Both writers must
 // share the database and Node-compatible allocation keys.
-const { createGoClient } = require('./goClient');
-
-const botList = value => new Set((value || '').split(',').map(id => id.trim()).filter(Boolean));
+const { createGoClient, botList } = require('./goClient');
 
 function createGoRewards(env) {
   const bots = botList(env.GO_REWARDS_BOTS);

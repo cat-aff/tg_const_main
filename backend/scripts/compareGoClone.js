@@ -5,6 +5,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { startLocalGo } = require('./localGo');
 const { createGoClient } = require('../goClient');
 const { studioBot, toEditorState } = require('../studioScenario');
+const { createStudioRuntime, formatLegacyMessage } = require('../telegramScenario');
 
 const database = 'tg_const_main_clone';
 const uri = 'mongodb://127.0.0.1:27017/' + database + '?directConnection=true';
@@ -30,16 +31,79 @@ async function compareReports(db, bots, post) {
   return counts;
 }
 
+function navigationFor(runtime, block, options) {
+  const navigation = runtime.keyboard(block, options);
+  const callbacks = {};
+  for (const { callback_data: key } of navigation.inlineKeyboard.flat()) {
+    if (key) callbacks[key] = runtime.callback(key);
+  }
+  if (Object.keys(callbacks).length) navigation.callbacks = callbacks;
+  return navigation;
+}
+
+async function compareRendering(bots, post, inline = false) {
+  const [keyboardRules, { messageParts }] = await Promise.all([
+    import('../../demo/src/telegram-keyboard.js'), import('../../demo/src/message-format.js'),
+  ]);
+  const counts = { legacy: 0, blocks: 0, questions: 0, results: 0, callbacks: 0, checked: 0, differences: 0 };
+  async function check(input, expected) {
+    counts.checked++;
+    try {
+      const actual = await post('/telegram/render', input);
+      if (!isDeepStrictEqual(actual, expected)) counts.differences++;
+    } catch (error) {
+      if (error.statusCode !== 400) throw error;
+      counts.differences++;
+    }
+  }
+  for (const bot of bots) {
+    // Older clones may contain reply keyboards exclusively. Exercise the
+    // same blocks with inline controls without changing the saved scenario.
+    const studio = inline ? { ...bot.studio, blocks: bot.studio.blocks.map(block => ({
+      ...block, systemKeyboardMode: 'inline',
+      buttons: block.buttons.map(button => ({ ...button, placement: 'inline' })),
+    })) } : bot.studio;
+    for (const block of inline ? [] : bot.legacy.blocks) {
+      const texts = [block.message, block.successMessage, block.failureMessage,
+        block.finalSuccessMessage, block.finalFailureMessage, ...(block.questions || []).map(q => q.message)];
+      for (const text of texts) {
+        if (typeof text !== 'string') continue;
+        await check({ text, legacy: true }, { html: formatLegacyMessage(text) });
+        counts.legacy++;
+      }
+    }
+
+    const runtime = createStudioRuntime(studio, keyboardRules, messageParts);
+    for (const block of studio.blocks) {
+      async function render(text, formatted, options) {
+        const navigation = navigationFor(runtime, block, options);
+        counts.callbacks += Object.keys(navigation.callbacks || {}).length;
+        await check({ text, formatted, navigation: { block, options, revision: studio.revision } },
+          { html: runtime.format(text, formatted), navigation });
+      }
+      const start = block.id === 'start';
+      await render(block.text, block.textFormatted, { back: !start, loyalty: start });
+      counts.blocks++;
+      for (const [questionIndex, question] of (block.questions || []).entries()) {
+        await render(question.text, question.formatted, { questionIndex, back: false });
+        counts.questions++;
+      }
+      if (block.type === 'quiz' || block.type === 'trivia') {
+        await render(block.success, block.successFormatted, { back: true, onComplete: true, succeeded: true });
+        await render(block.failure, block.failureFormatted, { back: true, onComplete: block.type === 'quiz' });
+        counts.results += 2;
+      }
+    }
+  }
+  return counts;
+}
+
 async function compareScenarios(bots, post) {
   const counts = {
     bots: bots.length, legacy: 0, studio: 0, opens: 0, transitions: 0, nested: 0,
     quizzes: 0, questions: 0, trivia: 0, negativeCases: 0, incomplete: 0, differences: 0,
   };
-  for (const doc of bots) {
-    const legacy = doc.editorState;
-    const projected = await studioBot(doc);
-    const variants = legacy.studio?.blocks?.length ? [legacy] :
-      [legacy, toEditorState(projected.blocks, {}, 1)];
+  for (const { variants } of bots) {
     for (const state of variants) {
       const blocks = state.studio?.blocks || state.blocks;
       const ids = new Set(blocks.map(b => String(b.id)));
@@ -136,11 +200,20 @@ async function main() {
     server = startLocalGo(uri, database);
     const send = createGoClient(await server.ready());
     const post = (path, input) => send(path, input, database);
-    const scenarios = await compareScenarios(bots, post);
-    console.log({ scenarios });
+    const projections = await Promise.all(bots.map(async doc => {
+      const legacy = doc.editorState;
+      const variants = legacy.studio?.blocks?.length ? [legacy] :
+        [legacy, toEditorState((await studioBot(doc)).blocks, {}, 1)];
+      return { legacy, studio: variants.at(-1).studio, variants };
+    }));
+    const scenarios = await compareScenarios(projections, post);
+    const rendering = await compareRendering(projections, post);
+    const simulatedInline = await compareRendering(projections, post, true);
+    console.log({ scenarios, rendering, simulatedInline });
     const reports = await compareReports(db, bots, post);
     console.log({ reports });
-    if (scenarios.incomplete || scenarios.differences || reports.differences || scenarios.opens !== scenarios.legacy + scenarios.studio) process.exitCode = 1;
+    if (scenarios.incomplete || scenarios.differences || rendering.differences || !rendering.blocks ||
+        simulatedInline.differences || !simulatedInline.callbacks || reports.differences || scenarios.opens !== scenarios.legacy + scenarios.studio) process.exitCode = 1;
   } finally {
     await server?.stop();
     await client.close();

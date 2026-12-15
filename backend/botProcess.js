@@ -27,6 +27,7 @@ const mongoOptions = {
 // Передаем в процесс только ID бота. Токен и сценарий читаются из MongoDB,
 // чтобы большой editorState не превышал системный лимит размера argv (E2BIG).
 const [botId] = process.argv.slice(2);
+const goTelegram = require('./goTelegram').createGoTelegram(process.env, botId);
 
 if (require.main === module && !botId) {
   console.error('Missing required argument: botId');
@@ -68,14 +69,21 @@ async function sendWithTimeout(operation, milliseconds) {
   }
 }
 
+async function formatBotMessage(text, studio, formatted) {
+  const result = await goTelegram?.render({ text, formatted, legacy: !studio });
+  if (result) return result.html;
+  return studio ? studio.format(text, formatted) : formatMessageWithMarkdownLinksToHtml(text);
+}
+
 async function sendMediaMessage(ctx, message, mediaFiles, keyboard = [], inlineKeyboard = [], options = {}) {
-  const html = options.html ?? formatMessageWithMarkdownLinksToHtml(message);
+  const html = options.html ?? await formatBotMessage(message);
   const transport = {
     keyboard, inlineKeyboard, replyOptions: options.replyOptions, removeReply: options.removeReply,
     uploadsDir: path.join(__dirname, 'uploads'), send: sendWithTimeout,
   };
   try {
-    await sendTelegramMessage(ctx, html, mediaFiles, transport);
+    const deliver = goTelegram?.send || sendTelegramMessage;
+    await deliver(ctx, html, mediaFiles, transport);
     return true;
   } catch (error) {
     if (error.response?.error_code === 403) return false;
@@ -744,15 +752,17 @@ function setupBotHandlers(bot, blocks, connections, studio) {
     const userId = ctx.from.id;
     const question = block.questions?.[questionIndex];
     const hasLoyalty = id === 'start' && !!await LoyaltyConfig.exists({ botId, isEnabled: true });
-    const navigation = studio.keyboard(block, {
-      back: id !== 'start' && (block.type !== 'quiz' || onComplete || userNavigationHistory.get(userId)?.length),
+    const customHtml = html ?? loyaltyInfo;
+    const text = customHtml == null ? (question || block).text : '';
+    const formatted = question ? question.formatted : block.textFormatted;
+    const { navigation, html: rendered } = await studio.render(block, {
+      back: id !== 'start' && Boolean(block.type !== 'quiz' || onComplete || userNavigationHistory.get(userId)?.length),
       loyalty: hasLoyalty, questionIndex, onComplete, succeeded,
-    });
+    }, text, formatted, goTelegram);
     const chatId = ctx.chat?.id ?? userId;
     const keepReply = Boolean(loyaltyInfo && activeReplyKeyboards.has(chatId));
     const { keyboard, inlineKeyboard, replyOptions } = loyaltyInfo ? loyaltyNavigation(navigation, keepReply) : navigation;
-    const messageHtml = html ?? loyaltyInfo ??
-      studio.format(question ? question.text : block.text, question ? question.formatted : block.textFormatted);
+    const messageHtml = customHtml ?? rendered;
     const delivered = await sendMediaMessage(ctx, '', html || loyaltyInfo ? [] : studioFiles(question?.assets ?? block.assets),
       keyboard, inlineKeyboard, { html: messageHtml, replyOptions, removeReply: !loyaltyInfo && !keyboard.length && activeReplyKeyboards.has(chatId) });
     if (delivered && !keepReply) {
@@ -804,7 +814,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
       }
     });
     if (block.type === 'quiz' && block.text) {
-      await sendMediaMessage(ctx, '', studioFiles(block.assets), [], [], { html: studio.format(block.text, block.textFormatted) });
+      await sendMediaMessage(ctx, '', studioFiles(block.assets), [], [], { html: await formatBotMessage(block.text, studio, block.textFormatted) });
     }
     await sendStudioBlock(ctx, id, { questionIndex: block.type === 'quiz' ? 0 : undefined });
   }
@@ -1264,9 +1274,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
         if (isCorrect) {
           const studioBlock = studio?.block(currentBlockId);
           const successText = await telegramResultMessage('trivia', 'success', studioBlock?.success || currentBlock.successMessage);
-          let fullHtml = studioBlock
-            ? studio.format(successText, studioBlock.successFormatted)
-            : formatMessageWithMarkdownLinksToHtml(successText);
+          let fullHtml = await formatBotMessage(successText, studioBlock && studio, studioBlock?.successFormatted);
           if (promoCode) {
             fullHtml += '\n\n🎁 Ваш ваучер: <code>' + escapeTelegramHtml(promoCode) + '</code>';
           }
@@ -1285,9 +1293,9 @@ function setupBotHandlers(bot, blocks, connections, studio) {
         } else {
           const studioBlock = studio?.block(currentBlockId);
           const failure = await telegramResultMessage('trivia', 'failure', studioBlock?.failure || currentBlock.failureMessage);
-          if (studioBlock) {
-            await sendStudioBlock(ctx, currentBlockId, { html: studio.format(failure, studioBlock.failureFormatted) });
-          } else await ctx.reply(formatMessageWithMarkdownLinksToHtml(failure), { parse_mode: 'HTML' });
+          const html = await formatBotMessage(failure, studioBlock && studio, studioBlock?.failureFormatted);
+          if (studioBlock) await sendStudioBlock(ctx, currentBlockId, { html });
+          else await ctx.reply(html, { parse_mode: 'HTML' });
         }
         return;
       }
@@ -1467,15 +1475,13 @@ function setupBotHandlers(bot, blocks, connections, studio) {
            const studioQuiz = studio?.block(quizState.blockId);
            if (correctAnswers === totalQuestions) {
              const successMessage = await telegramResultMessage('quiz', 'success', studioQuiz?.success || quizBlock.finalSuccessMessage);
-             finalHtml = (studioQuiz ? studio.format(successMessage, studioQuiz.successFormatted)
-               : formatMessageWithMarkdownLinksToHtml(successMessage)) + escapeTelegramHtml(statsSuffix);
+             finalHtml = await formatBotMessage(successMessage, studioQuiz && studio, studioQuiz?.successFormatted) + escapeTelegramHtml(statsSuffix);
              if (promoCode) {
                finalHtml += '\n\n🎁 Ваш промокод: <code>' + escapeTelegramHtml(promoCode) + '</code>';
              }
            } else {
              const failMsg = await telegramResultMessage('quiz', 'failure', studioQuiz?.failure || quizBlock.finalFailureMessage);
-             finalHtml = (studioQuiz ? studio.format(failMsg, studioQuiz.failureFormatted)
-               : formatMessageWithMarkdownLinksToHtml(failMsg)) + escapeTelegramHtml(statsSuffix);
+             finalHtml = await formatBotMessage(failMsg, studioQuiz && studio, studioQuiz?.failureFormatted) + escapeTelegramHtml(statsSuffix);
            }
 
           if (studioQuiz) {

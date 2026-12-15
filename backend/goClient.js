@@ -1,7 +1,9 @@
 const http = require('node:http');
 const mongoose = require('mongoose');
 
-function createGoClient(env) {
+const botList = value => new Set((value || '').split(',').map(id => id.trim()).filter(Boolean));
+
+function createGoClient(env, timeout = 30000) {
   const port = Number(env.GO_REWARDS_PORT);
   const key = env.GO_REWARDS_KEY || '';
   if (!Number.isInteger(port) || port < 1 || port > 65535 || key.length < 32) {
@@ -12,7 +14,7 @@ function createGoClient(env) {
     const body = JSON.stringify(payload);
     const response = await new Promise((resolve, reject) => {
       const request = http.request({
-        hostname: '127.0.0.1', port, agent, method: 'POST', path, signal: AbortSignal.timeout(30000),
+        hostname: '127.0.0.1', port, agent, method: 'POST', path, signal: AbortSignal.timeout(timeout),
         headers: {
           authorization: 'Bearer ' + key, 'content-type': 'application/json',
           'content-length': Buffer.byteLength(body), 'x-rewards-db': database,
@@ -31,4 +33,4 @@ function createGoClient(env) {
   };
 }
 
-module.exports = { createGoClient };
+module.exports = { createGoClient, botList };

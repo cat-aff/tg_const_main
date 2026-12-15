@@ -26,7 +26,7 @@ before(async () => {
   assert.equal((await once(unindexed.child, 'exit'))[0], 1);
   await mongoose.connect(uri);
   await Promise.all(Object.values(models).map(model => model.init()));
-  server = startLocalGo(uri, 'compare');
+  server = startLocalGo(uri, 'compare', { sessions: true });
   const config = await server.ready();
   key = config.GO_REWARDS_KEY;
   url = 'http://127.0.0.1:' + config.GO_REWARDS_PORT;
@@ -47,12 +47,15 @@ after(async () => {
 });
 beforeEach(async () => {
   const fixtures = [User, PromoCode, Loyalty, LoyaltyPromoCode, models.Bot,
-    models.LoyaltyConfig, models.LoyaltyCheckJob, models.QuizStats];
+    models.LoyaltyConfig, models.LoyaltyCheckJob, models.QuizStats, models.TriviaStats];
   await Promise.all(fixtures.map(model => model.deleteMany({})));
+  await mongoose.connection.collection('go_scenario_sessions').deleteMany({});
 });
 require('./goSweepCases').registerSweepCases({ models, service: () => go, botId });
 require('./goReportCases').registerReportCases();
 require('./goScenarioCases').registerScenarioCases();
+require('./goTelegramCases').registerTelegramCases();
+require('./goSessionCases').registerSessionCases(() => mongo.getUri('compare'));
 
 async function user(id = userId) {
   return (await User.create({ botId, userId: id, isSubscribed: true, loyaltyStartedAt: new Date(Date.now() - 300000) })).toObject();
@@ -156,7 +159,8 @@ test('published Studio quiz records the result and displays the actual Go vouche
   const { replayStudioQuiz } = require('./studioQuizFixture');
   const { goRewards } = require('../goRewards');
   await PromoCode.create({ botId, quizId: 'quiz-1', code: 'TEST-CODE' });
-  await replayStudioQuiz({ botId, claimQuizPromoCode: goRewards.claimQuizPromoCode, quizStats: models.QuizStats });
+  await replayStudioQuiz({ botId, claimQuizPromoCode: goRewards.claimQuizPromoCode, quizStats: models.QuizStats,
+    env: { ...process.env, GO_TELEGRAM_BOTS: botId } });
   const result = await models.QuizStats.findOne({ botId, blockId: 'quiz-1', userId: 123 }).lean();
   assert.equal(result.correctAnswers, 1);
   assert.equal(result.percentage, 100);

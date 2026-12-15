@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
+	"brandbot/internal/keyboard"
 	"brandbot/internal/reports"
 	"brandbot/internal/rewards"
 	"brandbot/internal/scenario"
@@ -23,12 +25,12 @@ func handler(key string, db *mongo.Database, store *rewards.Store, member reward
 	mux := http.NewServeMux()
 	registerRewards(mux, store, member)
 	registerReports(mux, reports.New(db))
+	registerTelegram(mux)
+	if os.Getenv("GO_SCENARIO_SESSIONS") == "enabled" {
+		post(mux, "/scenario/advance", 64<<10, scenario.NewSessions(db).Advance)
+	}
 	post(mux, "/scenario/replay", 8<<20, func(_ context.Context, input scenario.Request) (scenario.Result, error) {
-		result, err := scenario.Replay(input)
-		if err != nil {
-			return result, errInput
-		}
-		return result, nil
+		return scenario.Replay(input)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -56,7 +58,10 @@ func post[Input, Output any](mux *http.ServeMux, path string, limit int64, run f
 		}
 		data, err := run(r.Context(), input)
 		switch {
-		case errors.Is(err, errInput), errors.Is(err, rewards.ErrPeriod), errors.Is(err, reports.ErrInvalidPeriod):
+		case errors.Is(err, scenario.ErrConflict):
+			w.WriteHeader(http.StatusConflict)
+		case errors.Is(err, scenario.ErrInvalid), errors.Is(err, keyboard.ErrInvalid),
+			errors.Is(err, errInput), errors.Is(err, rewards.ErrPeriod), errors.Is(err, reports.ErrInvalidPeriod):
 			w.WriteHeader(http.StatusBadRequest)
 		case mongo.IsTimeout(err), errors.Is(err, context.DeadlineExceeded):
 			w.WriteHeader(http.StatusGatewayTimeout)

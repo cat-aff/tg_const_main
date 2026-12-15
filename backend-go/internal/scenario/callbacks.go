@@ -1,32 +1,8 @@
 package scenario
 
-import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-)
+import "brandbot/internal/keyboard"
 
-// Field order is part of the callback protocol used by telegramScenario.js.
-// In particular, index 0 must be serialized, not omitted.
-type action struct {
-	Type     string `json:"type"`
-	BlockID  ID     `json:"blockId"`
-	ButtonID ID     `json:"buttonId,omitempty"`
-	Target   *ID    `json:"target,omitempty"`
-	Question *int   `json:"questionIndex,omitempty"`
-	Index    *int   `json:"index,omitempty"`
-}
-
-func (a action) key(revision int64) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	// All fields contain only primitive JSON values.
-	_ = enc.Encode([2]any{revision, a})
-	digest := sha256.Sum256(bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}))
-	return "bb:" + base64.RawURLEncoding.EncodeToString(digest[:])
-}
+type action = keyboard.Callback
 
 func (b Block) inline(btn Button) bool {
 	if btn.Placement != "" {
@@ -44,7 +20,7 @@ func (btn Button) transition() bool {
 func (m *machine) actions() map[string]action {
 	b := m.blocks[m.current]
 	out := map[string]action{}
-	register := func(a action) { out[a.key(m.revision)] = a }
+	register := func(a action) { out[a.Key(m.revision)] = a }
 	for _, button := range b.Buttons {
 		if b.inline(button) && button.transition() {
 			register(action{Type: "transition", BlockID: b.ID, ButtonID: button.ID, Target: &button.Target})

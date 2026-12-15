@@ -21,7 +21,7 @@ function telegramRecorder() {
   return { ctx, calls };
 }
 
-async function replayStudioQuiz({ botId, claimQuizPromoCode, quizStats }) {
+async function replayStudioQuiz({ botId, claimQuizPromoCode, quizStats, env = {} }) {
   const filename = require.resolve('../botProcess');
   const load = createRequire(filename);
   const stats = [];
@@ -52,7 +52,7 @@ async function replayStudioQuiz({ botId, claimQuizPromoCode, quizStats }) {
   };
   vm.runInNewContext(readFileSync(filename, 'utf8'), {
     module, require: name => Object.hasOwn(mockModules, name) ? mockModules[name] : load(name),
-    __dirname: dirname(filename), process: { env: {}, argv: ['node', filename, botId], exit: noNetwork },
+    __dirname: dirname(filename), process: { env, argv: ['node', filename, botId], exit: noNetwork },
     console: { log() {}, error: (...items) => assert.fail(items.join(' ')) },
     setInterval: () => undefined, setImmediate, setTimeout, clearTimeout,
   }, { filename });

@@ -3,10 +3,11 @@
 package scenario
 
 import (
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
+
+	"brandbot/internal/keyboard"
 )
 
 type Request struct {
@@ -40,30 +41,7 @@ type Score struct {
 	Percentage     int `json:"percentage"`
 }
 
-// IDs were numbers in older snapshots. Do not lose precision by converting
-// raw JSON IDs to floating point.
-type ID string
-
-func (id *ID) UnmarshalJSON(raw []byte) error {
-	if len(raw) > 0 && raw[0] == '"' {
-		var value string
-		if err := json.Unmarshal(raw, &value); err != nil {
-			return err
-		}
-		*id = ID(value)
-		return nil
-	}
-	if string(raw) == "null" {
-		*id = ""
-		return nil
-	}
-	var n json.Number
-	if err := json.Unmarshal(raw, &n); err != nil {
-		return err
-	}
-	*id = ID(n.String())
-	return nil
-}
+type ID = keyboard.ID
 
 type EditorState struct {
 	Studio struct {
