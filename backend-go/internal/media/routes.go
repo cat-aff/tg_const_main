@@ -22,7 +22,7 @@ type service struct {
 }
 
 func Register(mux *http.ServeMux, dir string) {
-	s := &service{dir: dir, previews: newPreviewer(renderPreview)}
+	s := &service{dir: dir, previews: diskPreviewer(dir)}
 	mux.HandleFunc("POST /api/upload-media", s.upload)
 	mux.HandleFunc("DELETE /api/delete-media", s.remove)
 	mux.HandleFunc("POST /api/cleanup-unused-media", s.cleanup)
@@ -79,6 +79,13 @@ func (s *service) upload(w http.ResponseWriter, r *http.Request) {
 		web.Error(w, 500, "Не удалось загрузить файл.")
 		return
 	}
+	// Start the preview before the editor asks for it. If the editor
+	// arrives first it shares the same render via singleflight.
+	if visual.MatchString(name) {
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			go s.previews.get(previewKey(info), path)
+		}
+	}
 	web.JSON(w, 200, bson.M{"success": true, "file": bson.M{"filename": name, "originalname": f.Filename, "mimetype": typ, "size": f.Size, "path": "/uploads/" + name}})
 }
 
@@ -99,7 +106,7 @@ func (s *service) remove(w http.ResponseWriter, r *http.Request) {
 			web.Error(w, 400, "Ошибка при удалении файла")
 			return
 		}
-		err = os.Remove(path)
+		err = s.deleteFile(path, info)
 	}
 	message := "Файл успешно удален"
 	if os.IsNotExist(err) {
@@ -136,7 +143,11 @@ func (s *service) cleanup(w http.ResponseWriter, r *http.Request) {
 		if !f.Type().IsRegular() || used[f.Name()] || !Filename(f.Name()) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
+		info, err := f.Info()
+		if err == nil {
+			err = s.deleteFile(filepath.Join(s.dir, f.Name()), info)
+		}
+		if err != nil {
 			failures = append(failures, bson.M{"file": f.Name(), "error": "delete failed"})
 		} else {
 			n++

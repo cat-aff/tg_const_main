@@ -4,7 +4,7 @@ import (
 	"container/list"
 	"context"
 	"errors"
-	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,6 +20,8 @@ var visual = regexp.MustCompile("(?i)^[a-z0-9][a-z0-9_.-]{0,250}[.](avif|gif|jpe
 var errQueueFull = errors.New("preview queue is full")
 
 type previewer struct {
+	dir            string
+	diskWarning    sync.Once
 	render         func(string) ([]byte, error)
 	renders        singleflight.Group
 	queue, workers chan struct{}
@@ -36,6 +38,12 @@ type previewEntry struct {
 
 func newPreviewer(render func(string) ([]byte, error)) *previewer {
 	return &previewer{render: render, queue: make(chan struct{}, 128), workers: make(chan struct{}, 2), cache: make(map[string]*list.Element)}
+}
+
+func diskPreviewer(dir string) *previewer {
+	p := newPreviewer(renderPreview)
+	p.dir = filepath.Join(dir, ".previews")
+	return p
 }
 
 func renderPreview(path string) ([]byte, error) {
@@ -74,6 +82,10 @@ func (p *previewer) get(key, path string) ([]byte, error) {
 		if hit := p.cached(key); hit != nil {
 			return hit, nil
 		}
+		if hit := p.readDisk(key); hit != nil {
+			p.remember(key, hit)
+			return hit, nil
+		}
 		select {
 		case p.queue <- struct{}{}:
 			defer func() { <-p.queue }()
@@ -83,8 +95,11 @@ func (p *previewer) get(key, path string) ([]byte, error) {
 		p.workers <- struct{}{}
 		defer func() { <-p.workers }()
 		image, err := p.render(path)
-		if err != nil || len(image) == 0 || len(image) > 256<<10 {
+		if err != nil || len(image) == 0 || len(image) > maxPreview {
 			return nil, errors.New("preview unavailable")
+		}
+		if err := p.writeDisk(key, path, image); err != nil {
+			p.diskWarning.Do(func() { log.Print("cannot persist media previews, using memory cache") })
 		}
 		p.remember(key, image)
 		return image, nil
@@ -107,7 +122,20 @@ func (s *service) preview(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	key := fmt.Sprintf("%s:%d:%d", name, f.ModTime().UnixNano(), f.Size())
+	key := previewKey(f)
+	etag := "\"" + key + "\""
+	// The auth middleware runs before this route, including revalidation.
+	// Partition the browser cache by session and keep errors non-cacheable.
+	setHeaders := func() {
+		w.Header().Set("Cache-Control", "private, max-age=300, must-revalidate")
+		w.Header().Add("Vary", "Cookie")
+		w.Header().Set("ETag", etag)
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		setHeaders()
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	data, err := s.previews.get(key, path)
 	if errors.Is(err, errQueueFull) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -117,6 +145,7 @@ func (s *service) preview(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		return
 	}
+	setHeaders()
 	w.Header().Set("Content-Type", "image/webp")
 	_, _ = w.Write(data)
 }

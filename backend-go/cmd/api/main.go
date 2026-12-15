@@ -145,6 +145,12 @@ func run() error {
 	return err
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "warm-previews" {
+		if err := media.WarmPreviews(env("UPLOADS_DIR", "uploads")); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Print(err)
 		os.Exit(1)
