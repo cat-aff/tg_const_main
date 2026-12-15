@@ -4,18 +4,33 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
-const buttons = ['Продовжити', '🎁 СИСТЕМА ЛОЯЛЬНОСТІ'];
-const oldReplies = ['Чудово! Завдання виконано.', 'Спробуй ще раз.'];
+const { checkBlock, prepare, displayPerson, ukrainian } = require('../botLanguage');
+const rules = require('../../backend-go/internal/botcopy/rules.json');
+
+test('legacy routing and rendered labels use the same Russian copy', () => {
+  const block = { id: 'start', buttons: [{ text: 'Продовжити', id: 8, url: 'https://example.org/акції' }] };
+  const quiz = { id: 'quiz', type: 'quiz', questions: [{ options: ['Так', 'Ні'] }], failure: 'Спробуй ще раз.' };
+  const state = { blocks: [block], studio: { blocks: [quiz, { id: 'b', text: 'Отримати подарунок' }] } };
+  prepare(state);
+  assert.deepEqual(block.buttons, [{ text: 'Продолжить', id: 8, url: 'https://example.org/акції' }]);
+  assert.deepEqual(quiz.questions[0].options, ['Да', 'Нет']);
+  assert.equal(quiz.failure, '');
+  assert.equal(state.studio.blocks[1].text, rules.unavailable);
+  assert.equal(displayPerson({ firstName: 'Іван', username: 'test' }).firstName, '');
+  assert.equal(checkBlock({ replyKeyboard: { input_field_placeholder: 'Введіть відповідь' } }), false);
+  assert.equal(checkBlock({ answer: 'Київ', text: 'Как получить бонус?' }), true);
+  for (const text of [...Object.values(rules.replacements), rules.unavailable, rules.validation]) {
+    assert.equal(ukrainian(text), false, text);
+  }
+});
+const oldReplies = rules.oldResults;
 const acceptedInputs = {
-  'backend/telegramScenario.js': buttons,
-  'backend-go/internal/scenario/replay.go': buttons,
-  'backend-go/internal/studio/projection.go': oldReplies,
   'demo/src/bot-copy.js': oldReplies,
 };
 
 // Heuristic for accidentally reintroducing Ukrainian copy, including words
 // spelled entirely with letters shared by both languages.
-const ukrainian = /[іїєґ]|вдалося|спробуй|повернув|завантаж|посилання|налашту|не знайдено|запит|некоректн|джерело|обмежено|подарунок|завдання|користувач|помилк|продовжити|недоступний|учасник|переможець|вимкнено|тимчасово/iu;
+const markers = /[іїєґ]|вдалося|спробуй|повернув|завантаж|посилання|налашту|не знайдено|запит|некоректн|джерело|обмежено|подарунок|завдання|користувач|помилк|продовжити|недоступний|учасник|переможець|вимкнено|тимчасово/iu;
 
 function* sources(folder) {
   for (const entry of fs.readdirSync(path.join(root, folder), { withFileTypes: true })) {
@@ -28,7 +43,7 @@ function* sources(folder) {
   }
 }
 
-test('backend templates use Russian and keep legacy input compatibility', () => {
+test('backend templates and system buttons use Russian', () => {
   const issues = [];
   const files = [...sources('backend'), ...sources('backend-go'), 'demo/src/bot-copy.js',
     ...sources('demo/server/projection'), 'demo/server/snapshot-summary.js'];
@@ -37,7 +52,7 @@ test('backend templates use Russian and keep legacy input compatibility', () => 
     // Allow each old phrase once in its input adapter.
     for (const phrase of acceptedInputs[file] ?? []) source = source.replace(phrase, '');
     source.split('\n').forEach((line, i) => {
-      if (!line.trimStart().startsWith('//') && ukrainian.test(line)) issues.push(file + ':' + (i + 1));
+      if (!line.trimStart().startsWith('//') && markers.test(line)) issues.push(file + ':' + (i + 1));
     });
   }
   assert.deepEqual(issues, []);

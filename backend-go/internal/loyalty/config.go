@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/periods"
 	"brandbot/internal/rewards"
 	"brandbot/internal/telegram"
@@ -139,6 +140,12 @@ func (s *Service) settings(w http.ResponseWriter, r *http.Request) {
 			web.Error(w, 400, "Некорректный запрос.")
 			return
 		}
+		for _, key := range []string{"name", "message", "missing", "notSubscribedMessage"} {
+			if botcopy.Ukrainian(web.String(m[key])) {
+				web.Error(w, 422, botcopy.Validation())
+				return
+			}
+		}
 		fields := bson.M{}
 		valid := true
 		upsert := true
@@ -247,7 +254,7 @@ func (s *Service) Info(ctx context.Context, bot string, user int64) (string, err
 		if status != "" {
 			title := ""
 			for _, k := range []string{"channelTitle", "channelUsername", "channelId"} {
-				title = web.String(ch[k])
+				title = botcopy.Safe(web.String(ch[k]), "")
 				if title != "" {
 					break
 				}
@@ -255,7 +262,7 @@ func (s *Service) Info(ctx context.Context, bot string, user int64) (string, err
 			legacy := func(text string) string {
 				return telegram.Format(telegram.FormatRequest{Text: text, Legacy: true}).HTML
 			}
-			return "<b>🔒 Доступ ограничен</b>\n\n" + legacy(web.String(ch["notSubscribedMessage"])) + "\n\n📢 Канал: " + legacy(title) + "\n\n💡 Подпишитесь на канал и попробуйте снова!", nil
+			return "<b>🔒 Доступ ограничен</b>\n\n" + legacy(botcopy.Safe(web.String(ch["notSubscribedMessage"]), missingMessage)) + "\n\n📢 Канал: " + legacy(title) + "\n\n💡 Подпишитесь на канал и попробуйте снова!", nil
 		}
 	}
 	req := rewards.Check{BotID: bot}

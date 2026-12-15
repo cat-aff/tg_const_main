@@ -4,6 +4,7 @@ const {
   callbackMatches, createStudioRuntime, escapeTelegramHtml,
   formatLegacyMessage: formatMessageWithMarkdownLinksToHtml, isSystemLabel, sendTelegramMessage, systemLabels, telegramResultMessage,
 } = require('./telegramScenario');
+const botLanguage = require('./botLanguage');
 const { formatLoyaltyMessage, loyaltyNavigation } = require('./telegramLoyalty');
 const { Bot, User, QuizStats, TriviaStats, Loyalty, LoyaltyConfig, LoyaltyPromoCode } = require('./models');
 const { claimQuizPromoCode } = require('./quizPromoCodes');
@@ -683,10 +684,10 @@ function setupBotHandlers(bot, blocks, connections, studio) {
           const isSubscribed = await checkChannelSubscription(userId, channelId);
           
           if (!isSubscribed) {
-            const channelTitle = loyaltyConfig.channelSettings.channelTitle || 
+            const channelTitle = botLanguage.safe(loyaltyConfig.channelSettings.channelTitle) ||
               loyaltyConfig.channelSettings.channelUsername || 
               channelId;
-            const notSubscribedMessage = loyaltyConfig.channelSettings.notSubscribedMessage || 
+            const notSubscribedMessage = botLanguage.safe(loyaltyConfig.channelSettings.notSubscribedMessage) ||
               'Для участия в программе лояльности необходимо подписаться на наш канал!';
             
             return '<b>🔒 Доступ ограничен</b>\n\n' + formatMessageWithMarkdownLinksToHtml(notSubscribedMessage) +
@@ -2049,6 +2050,7 @@ async function bootstrapBot() {
 
   token = botDocument.token;
   state = botDocument.editorState;
+  botLanguage.prepare(state);
 
   console.log('=== [BOOT] Bot configuration loaded from MongoDB ===', {
     botId,

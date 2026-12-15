@@ -72,12 +72,18 @@ func TestFailedQuiz(t *testing.T) {
 func TestStudioTrivia(t *testing.T) {
 	for _, answer := range []string{" йод\t Місто ", "cafe\u0301", "TEST"} {
 		r := studioRequest()
-		r.Updates = []Update{{Text: "/start"}, {Text: "Answer"}, {Text: "no"}, {Text: answer}, {Text: "Продовжити"}, {Text: "/start t"}}
-		s := run(t, r, "block:start", "block:t", "trivia:t", "trivia:t", "block:end", "already_completed:end")
+		r.Updates = []Update{{Text: "/start"}, {Text: "Answer"}, {Text: "no"}, {Text: answer}, {Text: "Продовжити"}, {Text: "Продолжить"}, {Text: "/start t"}}
+		s := run(t, r, "block:start", "block:t", "trivia:t", "trivia:t", "ignored:t", "block:end", "already_completed:end")
 		if *s[2].Success || !*s[3].Success {
 			t.Fatal(s)
 		}
 	}
+}
+
+func TestSystemButtonsOnlyMatchRussian(t *testing.T) {
+	r := studioRequest()
+	r.Updates = []Update{{Text: "/start"}, {Text: "🎁 СИСТЕМА ЛОЯЛЬНОСТІ"}, {Text: "🎁 СИСТЕМА ЛОЯЛЬНОСТИ"}}
+	run(t, r, "block:start", "ignored:start", "loyalty:start")
 }
 
 func TestNavigation(t *testing.T) {

@@ -1,4 +1,5 @@
 const express = require('express');
+const botLanguage = require('./botLanguage');
 const cors = require('cors');
 const fs = require('fs');
 const fsPromises = require('fs').promises;
@@ -2754,7 +2755,7 @@ app.post('/api/resend-loyalty-promocode-messages/:botId', async (req, res) => {
         
         // Получаем информацию о пользователе
         const user = await User.findOne({ botId, userId: parseInt(userId) });
-        const userName = user ? (user.username || user.firstName || `Пользователь ${userId}`) : `Пользователь ${userId}`;
+        const userName = user ? (user.username || botLanguage.safe(user.firstName) || `Пользователь ${userId}`) : `Пользователь ${userId}`;
         
         // Создаем сообщение с промокодами
         let message = `🎁 **ВАШИ ПРОМОКОДЫ ЗА ЛОЯЛЬНОСТЬ!**\n\n`;
@@ -2773,7 +2774,7 @@ app.post('/api/resend-loyalty-promocode-messages/:botId', async (req, res) => {
             '360d': '360 дней'
           };
           
-          const periodLabel = periodLabels[promoCode.period] || promoCode.period;
+          const periodLabel = periodLabels[promoCode.period] || botLanguage.safe(promoCode.period, 'Бонус');
           message += `${index + 1}. ⏰ **${periodLabel}**\n`;
           message += `   🎫 Промокод: \`${promoCode.code}\`\n\n`;
         });
@@ -4979,6 +4980,10 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
     const destinations = [...new Set(selectedChannels)];
     const deliveries = new Map(giveaway.publicationResults.map(result => [result.channelId, result.toObject()]));
     const remaining = destinations.filter(channel => deliveries.get(channel)?.success !== true);
+    const caption = [...deliveries.values()].some(result => result.success) ? giveaway.description : description || '';
+    if (botLanguage.ukrainian(caption) || giveaway.prizes.some(prize => botLanguage.ukrainian(prize.name))) {
+      return res.status(422).json({ error: botLanguage.validation });
+    }
     
     // Проверяем наличие участников
     if (!giveaway.participants || giveaway.participants.length === 0) {
@@ -5191,7 +5196,8 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
       console.log('📋 [GIVEAWAY] Фоновое изображение:', backgroundImagePath || 'не указано');
       console.log('📋 [GIVEAWAY] Призы с изображениями:', prizesData.filter(p => p.prizeImage).map(p => ({ name: p.name, image: p.prizeImage })));
       
-      await generateRouletteVideo(winnersWithPrizes, videoPath, allParticipants, colorPalette, backgroundImagePath, prizesData);
+      await generateRouletteVideo(winnersWithPrizes.map(botLanguage.displayPerson), videoPath,
+        allParticipants.map(person => botLanguage.displayPerson(person.toObject())), colorPalette, backgroundImagePath, prizesData);
       console.log('✅ Видео рулетки создано:', videoPath);
     } catch (videoError) {
       console.error('❌ Ошибка генерации видео:', videoError);
@@ -5207,7 +5213,7 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
     }
     
     // Формируем сообщение с результатами
-    let message = [...deliveries.values()].some(result => result.success) ? giveaway.description : description || '';
+    let message = caption;
     if (message) message += '\n\n';
     
     message += '🎉 **РЕЗУЛЬТАТЫ РОЗЫГРЫША** 🎉\n\n';
@@ -5278,7 +5284,8 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
               if (!username && dbUser.username) username = dbUser.username.trim();
             }
             
-            const fullName = `${firstName} ${lastName}`.trim();
+            const fullName = botLanguage.safe(`${firstName} ${lastName}`.trim());
+            username = botLanguage.safe(username);
             
             // Формируем отображаемое имя
             let displayName = '';
@@ -5300,7 +5307,7 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
             }
             
             // Добавляем проект
-            if (winner.project) {
+            if (botLanguage.safe(winner.project)) {
               message += `\n📁 Проект: ${winner.project}`;
             }
             
@@ -5340,7 +5347,8 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
             console.log(`✅ [GIVEAWAY] Данные пользователя ${userId} дополнены из БД`);
           }
           
-          const fullName = `${firstName} ${lastName}`.trim();
+          const fullName = botLanguage.safe(`${firstName} ${lastName}`.trim());
+          username = botLanguage.safe(username);
           
           // Формируем отображаемое имя
           let displayName = '';
@@ -5362,7 +5370,7 @@ app.post('/api/giveaways/:botId/:giveawayId/publish', async (req, res) => {
           }
           
           // Добавляем проект
-          if (prize.winner.project) {
+          if (botLanguage.safe(prize.winner.project)) {
             message += `\n📁 Проект: ${prize.winner.project}`;
           }
           

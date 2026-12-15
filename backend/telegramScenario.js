@@ -7,15 +7,15 @@ const formattingTags = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
 const systemLabels = {
   back: '⬅️ Назад', loyalty: '🎁 СИСТЕМА ЛОЯЛЬНОСТИ', continue: 'Продолжить', start: 'На старт',
 };
-const previousLabels = { loyalty: '🎁 СИСТЕМА ЛОЯЛЬНОСТІ', continue: 'Продовжити' };
+const { safe } = require('./botLanguage');
 const botCopy = import('../demo/src/bot-copy.js');
 
 function isSystemLabel(type, text) {
-  return text === systemLabels[type] || (Object.hasOwn(previousLabels, type) && text === previousLabels[type]);
+  return Object.hasOwn(systemLabels, type) && text === systemLabels[type];
 }
 
 async function telegramResultMessage(type, outcome, value) {
-  return (await botCopy).resultMessage(type, outcome, value);
+  return (await botCopy).resultMessage(type, outcome, safe(value));
 }
 
 function escapeTelegramHtml(value) {

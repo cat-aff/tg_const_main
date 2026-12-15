@@ -104,7 +104,11 @@ func TestStandalone(t *testing.T) {
 	draft := M{"blocks": blocks, "revision": 0}
 	call("PUT", "studio/"+path+"/draft", draft, 200)
 	call("PUT", "studio/"+path+"/draft", draft, 409)
-	call("POST", "studio/"+path+"/publish", M{"revision": 1}, 200)
+	call("POST", "studio/"+path+"/publish", M{"revision": 1}, 422)
+	web.Map(blocks[0])["text"] = "Привет!"
+	draft["revision"] = 1
+	call("PUT", "studio/"+path+"/draft", draft, 200)
+	call("POST", "studio/"+path+"/publish", M{"revision": 2}, 200)
 	call("PUT", path, M{"editorState": M{"blocks": []M{{"id": "start"}}, "connections": []any{}}}, 409)
 	cfg := "studio/loyalty/" + bot
 	call("PUT", cfg, M{"enabled": true, "requires": false, "auto": true, "channel": "", "channelUsername": "", "channelTitle": "", "missing": ""}, 200)

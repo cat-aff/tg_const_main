@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/keyboard"
 	"brandbot/internal/rewards"
 	"brandbot/internal/scenario"
@@ -81,6 +82,7 @@ var command = regexp.MustCompile("^[a-z0-9_]{1,32}$")
 
 func (w *worker) compile(state doc) error {
 	var err error
+	botcopy.Prepare(state)
 	w.version, err = scenario.Version(state)
 	if err != nil {
 		return err

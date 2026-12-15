@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -206,6 +207,16 @@ func parsePrizes(list any) ([]prize, error) {
 		prizes = append(prizes, p)
 	}
 	return prizes, nil
+}
+
+// Keep the stored identity intact. Fall back to the handle or ID in public results.
+func (p Person) display() Person {
+	if botcopy.Ukrainian(p.First + " " + p.Last) {
+		p.First, p.Last = "", ""
+	}
+	p.Project = botcopy.Safe(p.Project, "")
+	p.Username = botcopy.Safe(p.Username, "")
+	return p
 }
 
 func (p Person) name() string {

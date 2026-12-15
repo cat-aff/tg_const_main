@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/periods"
 	"brandbot/internal/telegram"
 	"brandbot/internal/web"
@@ -77,12 +78,12 @@ func durationText(minutes int64) string {
 
 func periodLabel(id string, all bson.M) string {
 	p := web.Map(all[id])
-	if name := web.String(p["name"]); name != "" {
+	if name := web.String(p["name"]); name != "" && !botcopy.Ukrainian(name) {
 		return name
 	}
 	d := web.Map(p["duration"])
 	if d == nil {
-		return id
+		return botcopy.Safe(id, "Бонус")
 	}
 	return russianUnit(web.Int(d["amount"]), web.String(d["unit"]))
 }
@@ -90,7 +91,7 @@ func periodLabel(id string, all bson.M) string {
 var outerQuote = regexp.MustCompile(`^"\s*\r?\n|\r?\n\s*"$`)
 
 func rewardHTML(value string) string {
-	text := strings.TrimSpace(value)
+	text := strings.TrimSpace(botcopy.Safe(value, ""))
 	if strings.Contains(text, "\n") && strings.HasPrefix(text, "\"") && strings.HasSuffix(text, "\"") {
 		text = text[1 : len(text)-1]
 	} else {
@@ -168,9 +169,9 @@ func FormatMessage(elapsed int64, subscribed bool, config bson.M, vouchers []bso
 
 func resendText(name string, rows []bson.M) string {
 	var text strings.Builder
-	text.WriteString("🎁 <b>ВАШИ ПРОМОКОДЫ ЗА ЛОЯЛЬНОСТЬ!</b>\n\nПривет, " + telegram.EscapeHTML(name) + "! 👋\n\nВы получили промокоды за участие в программе лояльности:\n\n")
+	text.WriteString("🎁 <b>ВАШИ ПРОМОКОДЫ ЗА ЛОЯЛЬНОСТЬ!</b>\n\nПривет, " + telegram.EscapeHTML(botcopy.Safe(name, "друг")) + "! 👋\n\nВы получили промокоды за участие в программе лояльности:\n\n")
 	for i, v := range rows {
-		label := web.String(v["period"])
+		label := botcopy.Safe(web.String(v["period"]), "Бонус")
 		if d := periods.BuiltIn[label]; d != nil {
 			label = russianUnit(web.Int(d["amount"]), web.String(d["unit"]))
 		}

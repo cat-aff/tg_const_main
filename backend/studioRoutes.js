@@ -1,4 +1,5 @@
 const express = require('express');
+const botLanguage = require('./botLanguage');
 const { lstat } = require('node:fs/promises');
 const path = require('node:path');
 const { metadata, studioBot, readDraft, toEditorState, storedVersions, studioError, preserveLegacyDirectLinks } = require('./studioScenario');
@@ -126,6 +127,9 @@ function createStudioRouter({ Bot, reloadBot, uploadsDir, referrals }) {
     }
     await verifyPublishedMedia(plan.published, uploadsDir);
     const { published, legacyDirectIds } = preserveLegacyDirectLinks(bot, plan.published, !doc.editorState?.studio);
+    for (const block of published) {
+      if (!botLanguage.checkBlock(block)) throw studioError(422, botLanguage.validation, block.id);
+    }
     const referralRoutes = referrals ? await referrals.prepare(doc.id, published, doc.editorState?.studio?.referralRoutes) : [];
     const versions = [...plan.versions.slice(0, -1), { ...plan.versions.at(-1), blocks: published }];
     const editorState = toEditorState(published, doc.editorState, plan.revision, legacyDirectIds);

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -116,6 +117,9 @@ func (s *Sessions) load(ctx context.Context, botID string) (*machine, string, er
 		}
 		// Node stores 13-digit legacy IDs as BSON doubles. Extended JSON
 		// writes these as 1757925142179.0, unlike String(id) in callbacks.
+		if s.live {
+			botcopy.Prepare(published.State)
+		}
 		raw, err := json.Marshal(published.State)
 		if err != nil {
 			return nil, "", err

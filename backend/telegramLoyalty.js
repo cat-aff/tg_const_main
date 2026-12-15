@@ -1,3 +1,4 @@
+const { safe } = require('./botLanguage');
 const { escapeTelegramHtml, formatLegacyMessage } = require('./telegramScenario');
 
 const unitFormat = Object.fromEntries(['day', 'hour', 'minute'].map(unit =>
@@ -15,11 +16,11 @@ function formatDuration(minutes) {
 }
 
 function periodLabel(period) {
-  return period.name || unitFormat[period.duration.unit].format(period.duration.amount);
+  return safe(period.name) || unitFormat[period.duration.unit].format(period.duration.amount);
 }
 
 function rewardText(message) {
-  if (typeof message !== 'string') return '';
+  if (typeof message !== 'string' || !safe(message)) return '';
   const text = message.trim();
   const unwrapped = text.includes('\n') && text.startsWith('"') && text.endsWith('"')
     ? text.slice(1, -1)
@@ -51,7 +52,7 @@ function formatLoyaltyMessage({ elapsed, isSubscribed, periods, vouchers }) {
     const byId = new Map(periods.map(period => [period.id, period]));
     const issued = vouchers.map(voucher => {
       const period = byId.get(voucher.period);
-      const label = escapeTelegramHtml(period ? periodLabel(period) : voucher.period);
+      const label = escapeTelegramHtml(period ? periodLabel(period) : safe(voucher.period, 'Бонус'));
       const timestamp = voucher.activatedAt ? new Date(voucher.activatedAt).getTime() : NaN;
       const received = Number.isFinite(timestamp) ? ' · ' + dateFormat.format(timestamp) : '';
       return [`<b>${label}</b>${received}`, rewardText(period?.message),

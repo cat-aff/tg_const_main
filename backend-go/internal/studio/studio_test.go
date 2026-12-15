@@ -38,8 +38,9 @@ func sample(t *testing.T) doc {
 func TestRussianResultMessages(t *testing.T) {
 	if ResultMessage("trivia", "success", "Чудово! Завдання виконано.") != "Отлично! Задание выполнено." ||
 		ResultMessage("trivia", "failure", "Спробуй ще раз.") != "Попробуй ещё раз." ||
-		ResultMessage("quiz", "success", "Мій текст") != "Мій текст" {
-		t.Fatal("normalize only former automatic messages")
+		!strings.Contains(ResultMessage("quiz", "success", "Мій текст"), "Поздравляем!") ||
+		ResultMessage("quiz", "success", "Мой текст") != "Мой текст" {
+		t.Fatal("expected Russian results")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/keyboard"
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -69,7 +70,7 @@ func metadata(row doc) doc {
 	return m
 }
 
-// ResultMessage normalizes former automatic phrases but preserves authored copy.
+// ResultMessage supplies Russian defaults for missing or untranslated results.
 func ResultMessage(typ, outcome, value string) string {
 	s := strings.TrimSpace(value)
 	if typ != "quiz" && typ != "trivia" {
@@ -77,14 +78,14 @@ func ResultMessage(typ, outcome, value string) string {
 	}
 	switch outcome {
 	case "success":
-		if s == "" || s == "Чудово! Завдання виконано." || s == "Отлично! Задание выполнено." || typ == "quiz" && s == "🏆 Поздравляем! Вы успешно прошли квиз!" {
+		if s == "" || botcopy.Ukrainian(s) || s == "Отлично! Задание выполнено." || typ == "quiz" && s == "🏆 Поздравляем! Вы успешно прошли квиз!" {
 			if typ == "trivia" {
 				return "Отлично! Задание выполнено."
 			}
 			return "Поздравляем! Вы успешно прошли квиз!\nВажно: бонус доступен для игроков с 5+ депозитами и пополнением от 2000р за текущий или предыдущий месяц. Ваучер активен для использования один раз в неделю. Новый период использования начинается каждый понедельник."
 		}
 	case "failure":
-		if s == "" || s == "Спробуй ще раз." || s == "Попробуй ещё раз." {
+		if s == "" || botcopy.Ukrainian(s) || s == "Попробуй ещё раз." {
 			if typ == "trivia" {
 				return "Попробуй ещё раз."
 			}
@@ -101,7 +102,10 @@ func defaults(blocks []any) []any {
 		if typ == "quiz" || typ == "trivia" {
 			b = maps.Clone(b)
 			for _, k := range []string{"success", "failure"} {
-				b[k] = ResultMessage(typ, k, str(b[k]))
+				// Preserve editable author text so publication can flag the offending block.
+				if text := str(b[k]); !botcopy.Ukrainian(text) || botcopy.OldResult(text) {
+					b[k] = ResultMessage(typ, k, text)
+				}
 			}
 		}
 		out[i] = b

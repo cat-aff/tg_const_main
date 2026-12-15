@@ -607,6 +607,21 @@ test('Studio rejects invalid publication with its block ID and leaves the live s
   assert.equal(restarts.length, 0);
 });
 
+test('Studio keeps a draft but rejects Ukrainian button copy with the exact block ID', async () => {
+  const auth = await login();
+  const { data } = await request(botPath, { auth });
+  const blocks = data.bot.blocks;
+  blocks[0].buttons[0].label = 'Отримати подарунок';
+  const saved = await request(botPath + '/draft', { auth, method: 'PUT', body: { revision: 0, blocks } });
+  assert.equal(saved.status, 200);
+  const rejected = await request(botPath + '/publish', { auth, method: 'POST', body: { revision: 1 } });
+  assert.equal(rejected.status, 422);
+  assert.equal(rejected.data.blockId, 'start');
+  assert.match(rejected.data.error, /русский язык/);
+  assert.deepEqual((await Bot.findOne({ id: 'bot' }).lean()).editorState, scenario());
+  assert.equal(restarts.length, 0);
+});
+
 test('Studio rejects arbitrary media paths and reports missing uploads before publication', async () => {
   const auth = await login();
   const { data } = await request(botPath, { auth });

@@ -171,8 +171,8 @@ export function TestChat({ bot, close, record, log, rewards, start = '', label =
     }
     let response = { role: 'bot', text: 'Выберите кнопку или отправьте /start.' };
     if (block.type === 'trivia' && !completed) {
-      const allowed = block.answer.split(',').map(a => a.trim().toLocaleLowerCase('uk')).filter(Boolean);
-      const success = allowed.includes(text.toLocaleLowerCase('uk'));
+      const allowed = block.answer.split(',').map(a => a.trim().toLocaleLowerCase('ru')).filter(Boolean);
+      const success = allowed.includes(text.toLocaleLowerCase('ru'));
       const answer = { question: messagePlainText(block.text, block.textFormatted), answer: text, correct: success };
       const code = record(block, success, success ? 100 : 0, [answer], Date.now() - startedAt.current);
       response = { role: 'bot', text: resultMessage('trivia', success ? 'success' : 'failure', success ? block.success : block.failure),
@@ -242,7 +242,7 @@ export function TestChat({ bot, close, record, log, rewards, start = '', label =
       <form className="chat-input" onSubmit={send}>
         {keyboard.length > 0 && (!reply.is_persistent || keyboardHidden) && <IconButton icon={Keyboard} label={t('Клавіатура')}
           aria-pressed={showKeyboard} onClick={() => setKeyboardHidden(value => !value)} />}
-        <input aria-label={t("Повідомлення")} placeholder={(showKeyboard && reply.input_field_placeholder) || t("Написати повідомлення")} value={input} onChange={e => setInput(e.target.value)} />
+        <input aria-label={t("Повідомлення")} placeholder={(showKeyboard && reply.input_field_placeholder) || 'Написать сообщение'} value={input} onChange={e => setInput(e.target.value)} />
         <Button type="submit" variant="primary" icon={Send}>{t("Надіслати")}</Button></form>
     </div>
   </Modal>;

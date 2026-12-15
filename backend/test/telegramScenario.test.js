@@ -159,12 +159,13 @@ test('a published Studio scenario handles a Telegram quiz and its completion cal
   await replayStudioQuiz({ botId: 'fixture-bot', claimQuizPromoCode: async () => 'TEST-CODE' });
 });
 
-test('old Studio defaults and keyboard actions work with the Russian Telegram messages', async () => {
+test('Studio uses Russian results and rejects old Ukrainian system labels', async () => {
   assert.equal(await telegramResultMessage('trivia', 'success', 'Чудово! Завдання виконано.'), 'Отлично! Задание выполнено.');
   assert.equal(await telegramResultMessage('quiz', 'failure', 'Спробуй ще раз.'), '❌ Квест завершен. Попробуйте еще раз!');
-  assert.equal(await telegramResultMessage('quiz', 'success', 'Мій текст для квізу'), 'Мій текст для квізу');
-  assert.equal(isSystemLabel('continue', 'Продовжити'), true);
+  assert.match(await telegramResultMessage('quiz', 'success', 'Мій текст для квізу'), /^Поздравляем!/);
+  assert.equal(await telegramResultMessage('quiz', 'success', 'Мой текст'), 'Мой текст');
+  assert.equal(isSystemLabel('continue', 'Продовжити'), false);
   assert.equal(isSystemLabel('continue', 'Продолжить'), true);
-  assert.equal(isSystemLabel('loyalty', '🎁 СИСТЕМА ЛОЯЛЬНОСТІ'), true);
+  assert.equal(isSystemLabel('loyalty', '🎁 СИСТЕМА ЛОЯЛЬНОСТІ'), false);
   assert.equal(isSystemLabel('loyalty', '🎁 СИСТЕМА ЛОЯЛЬНОСТИ'), true);
 });

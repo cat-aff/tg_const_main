@@ -136,13 +136,13 @@ func TestPollThroughRestart(t *testing.T) {
 	}
 	const bot = "pilot"
 	blocks := []doc{
-		{"id": "start", "type": "start", "text": "**Привіт**", "textFormatted": true, "buttons": []doc{{"id": "open", "label": "Почати", "placement": "inline", "target": "quiz"}}},
+		{"id": "start", "type": "start", "text": "**Привет**", "textFormatted": true, "buttons": []doc{{"id": "open", "label": "Почати", "placement": "inline", "target": "quiz"}}},
 		{"id": "quiz", "type": "quiz", "systemKeyboardMode": "inline", "questions": []doc{
-			{"text": "Перше", "options": []string{"Так", "Ні"}, "correct": 0},
-			{"text": "Друге", "options": []string{"Ок", "Стоп"}, "correct": 0},
+			{"text": "Первый вопрос", "options": []string{"Да", "Ні"}, "correct": 0},
+			{"text": "Второй вопрос", "options": []string{"Ок", "Стоп"}, "correct": 0},
 		}, "successTarget": "done"},
 		{"id": "done", "type": "message", "text": "Готово", "command": "done", "assets": []doc{{"filename": "a.png", "type": "image/png"}}},
-		{"id": "trivia", "type": "trivia", "text": "Місто?", "answer": "Київ, Киев", "command": "ask"},
+		{"id": "trivia", "type": "trivia", "text": "Город?", "answer": "Київ, Киев", "command": "ask"},
 	}
 	state := doc{"studio": doc{"revision": 7, "blocks": blocks}}
 	if _, err = db.Collection("bots").InsertOne(ctx, doc{"id": bot, "isActive": true, "token": "123:stub", "editorState": state}); err != nil {
@@ -190,22 +190,23 @@ func TestPollThroughRestart(t *testing.T) {
 	m := start()
 	defer m.Stop(bot)
 	first := push(msg(10, "/start ad_launch"))
-	if first["text"] != "<b>Привіт</b>" || !m.Active()[bot] {
+	if first["text"] != "<b>Привет</b>" || !m.Active()[bot] {
 		t.Fatal(first)
 	}
-	q := push(cb(11, callback(t, first, "Почати")))
-	if q["text"] != "Перше" {
+	q := push(cb(11, callback(t, first, "Начать")))
+	if q["text"] != "Первый вопрос" {
 		t.Fatal(q)
 	}
-	q2 := push(cb(12, callback(t, q, "Так")))
-	if q2["text"] != "Друге" {
+	callback(t, q, "Нет")
+	q2 := push(cb(12, callback(t, q, "Да")))
+	if q2["text"] != "Второй вопрос" {
 		t.Fatal(q2)
 	}
 	m.Stop(bot)
 	next := start()
 	defer next.Stop(bot)
 	answer := cb(13, callback(t, q2, "Ок"))
-	result := push(cb(12, callback(t, q, "Так")), answer)
+	result := push(cb(12, callback(t, q, "Да")), answer)
 	if !strings.Contains(web.String(result["text"]), "<code>CODE-quiz</code>") {
 		t.Fatal(result)
 	}
@@ -267,7 +268,7 @@ func TestPollThroughRestart(t *testing.T) {
 		const quizID = 1757925142179
 		legacy := doc{"blocks": []doc{
 			{"id": "start", "type": "start", "message": "Меню", "buttons": []doc{{"text": "Поїхали", "id": 9}}},
-			{"id": quizID, "type": "quiz", "returnToStartOnComplete": true, "questions": []doc{{"message": "Питання", "buttons": []doc{{"text": "Так", "isCorrect": true}}}}},
+			{"id": quizID, "type": "quiz", "returnToStartOnComplete": true, "questions": []doc{{"message": "Питання", "buttons": []doc{{"text": "Да", "isCorrect": true}}}}},
 		}, "connections": []doc{{"from": doc{"blockId": "start", "buttonId": 9}, "to": quizID}}}
 		if _, err := db.Collection("bots").UpdateOne(ctx, doc{"id": bot}, doc{"$set": doc{"editorState": legacy, "updatedAt": time.Now()}}); err != nil {
 			t.Fatal(err)
@@ -279,13 +280,13 @@ func TestPollThroughRestart(t *testing.T) {
 		}
 		legacyWorker := start()
 		defer legacyWorker.Stop(bot)
-		if got := push(msg(23, "/start"), msg(24, "Поїхали")); got["text"] != "Питання" {
+		if got := push(msg(23, "/start"), msg(24, "Поехали")); got["text"] != "Вопрос" {
 			t.Fatal(got)
 		}
 		mock.mu.Lock()
 		mock.rejectNext = 502
 		mock.mu.Unlock()
-		mock.events <- []doc{msg(25, "Так")}
+		mock.events <- []doc{msg(25, "Да")}
 		select {
 		case <-legacyWorker.bots[bot].done:
 		case <-time.After(5 * time.Second):
@@ -297,7 +298,7 @@ func TestPollThroughRestart(t *testing.T) {
 		legacyWorker.Stop(bot)
 		restarted := start()
 		defer restarted.Stop(bot)
-		if got := push(msg(25, "Так")); got["text"] != "Меню" {
+		if got := push(msg(25, "Да")); got["text"] != "Меню" {
 			t.Fatal(got)
 		}
 		sent := mock.messages()
@@ -315,13 +316,13 @@ func TestPollThroughRestart(t *testing.T) {
 func TestLegacyRuntime(t *testing.T) {
 	var w worker
 	state := doc{"blocks": bson.A{doc{"id": "start", "type": "start", "buttons": bson.A{doc{"text": "Поїхали", "id": 9}}},
-		doc{"id": 1757925142179, "type": "quiz", "questions": bson.A{doc{"message": "Питання", "buttons": bson.A{doc{"text": "Так", "isCorrect": true}}}}}}}
+		doc{"id": 1757925142179, "type": "quiz", "questions": bson.A{doc{"message": "Питання", "buttons": bson.A{doc{"text": "Да", "isCorrect": true}}}}}}}
 	if err := w.compile(state); err != nil {
 		t.Fatal(err)
 	}
 	i := 0
 	layout, err := w.navigation(w.blocks["1757925142179"], keyboard.Options{QuestionIndex: &i})
-	if err != nil || layout.Keyboard[0][0]["text"] != "Так" {
+	if err != nil || layout.Keyboard[0][0]["text"] != "Да" {
 		t.Fatal(layout, err)
 	}
 }

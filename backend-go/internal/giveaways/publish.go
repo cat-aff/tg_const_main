@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/telegram"
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -55,6 +56,7 @@ func (g *giveaway) message(users map[int64]Person) string {
 		}
 		for i, w := range p.selected() {
 			w.complete(users[w.User])
+			w = w.display()
 			text.WriteString("👤 ")
 			if group {
 				fmt.Fprintf(&text, "%d место: ", p.Start+i)
@@ -89,6 +91,17 @@ func (s *service) publish(r *http.Request, g *giveaway) (doc, error) {
 	if len(g.Participants) == 0 {
 		return nil, problem{400, "Необходимо загрузить участников перед публикацией"}
 	}
+	if !g.delivered() {
+		g.Description = web.String(data["description"])
+	}
+	if botcopy.Ukrainian(g.Description) {
+		return nil, problem{422, botcopy.Validation()}
+	}
+	for _, prize := range g.Prizes {
+		if botcopy.Ukrainian(prize.Name) {
+			return nil, problem{422, botcopy.Validation()}
+		}
+	}
 	if err = g.fillWinners(); err != nil {
 		return nil, invalidWinners
 	}
@@ -99,9 +112,6 @@ func (s *service) publish(r *http.Request, g *giveaway) (doc, error) {
 	}
 	if s.gateway == nil || !s.gateway.Enabled {
 		return nil, problem{503, "Публикация в Telegram отключена."}
-	}
-	if !g.delivered() {
-		g.Description = web.String(data["description"])
 	}
 	g.Channels = targets
 	var ids []int64

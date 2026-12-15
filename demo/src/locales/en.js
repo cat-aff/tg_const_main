@@ -14,6 +14,7 @@ export default {
   "Запустити перевірку лояльності?": "Run the loyalty check?",
   "Учасники, які виконали умови, отримають доступні ваучери.": "Eligible participants will receive available vouchers.",
   "Завантажуємо налаштування лояльності…": "Loading loyalty settings…",
+  "Використовуйте російську мову для тексту й кнопок бота.": "Use Russian for bot messages and buttons.",
   "Перевірте значення полів.": "Check the field values.",
   "Укажіть Telegram-канал.": "Enter the Telegram channel.",
   "Період не знайдено.": "Period not found.",

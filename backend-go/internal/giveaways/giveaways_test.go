@@ -237,6 +237,7 @@ func TestGiveawaysMongoAPI(t *testing.T) {
 		t.Fatal("round-trip dropped profile")
 	}
 	body := `{"selectedChannels":["@first","@first","@second"],"description":"Поздравляем"}`
+	call("POST", path+"/publish", strings.ReplaceAll(body, "Поздравляем", "Вітаємо"), 422)
 	tg.Enabled = false
 	call("POST", path+"/publish", body, 503)
 	tg.Enabled = true
@@ -251,6 +252,9 @@ func TestGiveawaysMongoAPI(t *testing.T) {
 	s.render = func(context.Context, string, *giveaway) (string, error) { return "", fmt.Errorf("no ffmpeg") }
 	if reply := call("POST", path+"/publish", strings.ReplaceAll(body, "Поздравляем", "changed"), 200); !strings.Contains(reply, `"sent":2`) {
 		t.Fatal(reply)
+	}
+	if strings.Contains(fake.captions[0], "Іван") {
+		t.Fatal("unfiltered name")
 	}
 	if strings.Join(fake.calls, ",") != "@first,@second,@second" || fake.captions[0] != fake.captions[2] {
 		t.Fatal(fake)

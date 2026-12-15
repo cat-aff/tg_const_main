@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/botcopy"
 	"brandbot/internal/web"
 )
 
@@ -128,6 +129,12 @@ func publish(ctx context.Context, row doc, uploadsDir string, prepare prepareLin
 	published, err := copyBlocks(blocks)
 	if err != nil {
 		return nil, err
+	}
+	for _, item := range published {
+		block := obj(item)
+		if !botcopy.Block(block, false) {
+			return nil, &Error{422, botcopy.Validation(), str(block["id"])}
+		}
 	}
 	revision := web.Int(bot["revision"]) + 1
 	var routes []any

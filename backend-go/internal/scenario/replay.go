@@ -211,7 +211,7 @@ func (m *machine) apply(update Update) Step {
 		}
 		return m.enter(prev, false)
 	}
-	if a.Type == "loyalty" || b.ID == "start" && (text == "🎁 СИСТЕМА ЛОЯЛЬНОСТИ" || text == "🎁 СИСТЕМА ЛОЯЛЬНОСТІ") {
+	if a.Type == "loyalty" || b.ID == "start" && text == "🎁 СИСТЕМА ЛОЯЛЬНОСТИ" {
 		return Step{Kind: "loyalty"}
 	}
 	if m.finished && m.studio {
@@ -219,7 +219,7 @@ func (m *machine) apply(update Update) Step {
 			m.history = nil
 			return m.enter("start", false)
 		}
-		if m.passed && b.SuccessTarget != "" && (a.Type == "continue" || text == "Продолжить" || text == "Продовжити") {
+		if m.passed && b.SuccessTarget != "" && (a.Type == "continue" || text == "Продолжить") {
 			m.clicked = &Button{ID: ID(b.Type + "_success"), Label: "Продолжить", Target: b.SuccessTarget}
 			return m.follow(b.SuccessTarget)
 		}

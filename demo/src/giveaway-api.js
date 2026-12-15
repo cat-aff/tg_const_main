@@ -60,6 +60,7 @@ export function giveawayVideo(giveaway) {
 }
 
 const serverMessages = {
+  'Используйте русский язык для текста и кнопок бота.': 'Використовуйте російську мову для тексту й кнопок бота.',
   'Giveaway not found': 'Розіграш не знайдено.',
   'No valid giveaway participants': 'У CSV немає дійсних учасників.',
   'Too many giveaway participants': 'Список учасників завеликий.',

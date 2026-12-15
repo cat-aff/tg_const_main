@@ -27,6 +27,7 @@ RUN npm install
 
 # Копируем код бэкенда
 COPY backend/ ./
+COPY backend-go/internal/botcopy/rules.json /app/backend-go/internal/botcopy/rules.json
 
 # Создаем необходимые директории
 RUN mkdir -p uploads promocodes logs

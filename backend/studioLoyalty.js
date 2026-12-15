@@ -1,4 +1,5 @@
 const express = require('express');
+const botLanguage = require('./botLanguage');
 const { randomBytes } = require('node:crypto');
 const { durationMs, isBuiltInPeriod, isCustomPeriod, loyaltyPeriods } = require('./loyaltyPeriods');
 const { studioError } = require('./studioScenario');
@@ -30,6 +31,7 @@ function checked(value) {
 }
 
 function configUpdate(body = {}) {
+  if (botLanguage.ukrainian(body.missing)) throw studioError(422, botLanguage.validation);
   const isEnabled = checked(body.enabled);
   const isRequired = checked(body.requires);
   const channelId = text(body.channel, 128);
@@ -47,6 +49,7 @@ function configUpdate(body = {}) {
 }
 
 function periodUpdate(body = {}, id) {
+  if ([body.name, body.message].some(botLanguage.ukrainian)) throw studioError(422, botLanguage.validation);
   const duration = { amount: body.amount, unit: body.unit };
   if (!durationMs(duration)) throw studioError(422, 'Укажите положительное целое число для длительности.');
   const reward = { enabled: checked(body.enabled), message: text(body.message, 2000) };

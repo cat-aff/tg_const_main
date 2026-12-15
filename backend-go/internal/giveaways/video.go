@@ -39,10 +39,14 @@ func parseColor(hex string) color.RGBA {
 
 func newRenderer(dir string, g *giveaway) (*renderer, error) {
 	bounds := image.Rect(0, 0, width, height)
-	v := &renderer{background: image.NewRGBA(bounds), frame: image.NewRGBA(bounds), palette: map[string]color.RGBA{}, faces: map[int]font.Face{}, participants: g.Participants, uploads: dir}
+	v := &renderer{background: image.NewRGBA(bounds), frame: image.NewRGBA(bounds), palette: map[string]color.RGBA{}, faces: map[int]font.Face{}, uploads: dir}
 	if err := v.loadFaces(); err != nil {
 		v.close()
 		return nil, err
+	}
+	v.participants = append([]participant(nil), g.Participants...)
+	for i := range v.participants {
+		v.participants[i].Person = v.participants[i].Person.display()
 	}
 	for key, fallback := range defaults {
 		raw := g.Palette[key]
@@ -185,6 +189,7 @@ func (v *renderer) frames(g *giveaway, write func() error) error {
 	for _, p := range g.Prizes {
 		picture := readImage(v.uploads, "prize_images", p.Image)
 		for i, w := range p.selected() {
+			w = w.display()
 			target, ok := index[w.User]
 			if !ok {
 				target = len(v.participants)
