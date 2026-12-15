@@ -15,29 +15,29 @@ type Check struct {
 	Selected string `json:"selectedPeriod"`
 }
 type User struct {
-	ID         int64           `json:"userId"`
-	Subscribed bool            `json:"isSubscribed"`
-	Started    *time.Time      `json:"loyaltyStartedAt"`
-	Left       *time.Time      `json:"lastUnsubscribedAt"`
-	Paused     int64           `json:"pausedTime"`
-	BuiltIn    map[string]bool `json:"loyaltyRewards"`
-	Custom     map[string]bool `json:"customLoyaltyRewards"`
+	ID         int64           `json:"userId" bson:"userId"`
+	Subscribed bool            `json:"isSubscribed" bson:"isSubscribed"`
+	Started    *time.Time      `json:"loyaltyStartedAt" bson:"loyaltyStartedAt"`
+	Left       *time.Time      `json:"lastUnsubscribedAt" bson:"lastUnsubscribedAt"`
+	Paused     int64           `json:"pausedTime" bson:"pausedTime"`
+	BuiltIn    map[string]bool `json:"loyaltyRewards" bson:"loyaltyRewards"`
+	Custom     map[string]bool `json:"customLoyaltyRewards" bson:"customLoyaltyRewards"`
 }
 type Config struct {
-	Enabled  bool               `json:"isEnabled"`
-	Messages map[string]Setting `json:"messages"`
-	Settings map[string]Setting `json:"periodSettings"`
+	Enabled  bool               `json:"isEnabled" bson:"isEnabled"`
+	Messages map[string]Setting `json:"messages" bson:"messages"`
+	Settings map[string]Setting `json:"periodSettings" bson:"periodSettings"`
 	Channel  struct {
-		Required bool   `json:"isRequired"`
-		ID       string `json:"channelId"`
-	} `json:"channelSettings"`
+		Required bool   `json:"isRequired" bson:"isRequired"`
+		ID       string `json:"channelId" bson:"channelId"`
+	} `json:"channelSettings" bson:"channelSettings"`
 }
 type Setting struct {
-	Enabled  bool `json:"enabled"`
+	Enabled  bool `json:"enabled" bson:"enabled"`
 	Duration struct {
-		Unit   string  `json:"unit"`
-		Amount float64 `json:"amount"`
-	} `json:"duration"`
+		Unit   string  `json:"unit" bson:"unit"`
+		Amount float64 `json:"amount" bson:"amount"`
+	} `json:"duration" bson:"duration"`
 }
 type Result struct {
 	Status        string `json:"status"`
@@ -78,23 +78,40 @@ func (u User) elapsed(now time.Time) int64 {
 }
 
 func (r Check) due(now time.Time) ([]string, string, error) {
+	due, status, _, err := r.plan(now)
+	return due, status, err
+}
+
+// plan returns the next unelapsed threshold in Unix milliseconds. A zero
+// deadline means no future period, not that due rewards have been issued.
+func (r Check) plan(now time.Time) ([]string, string, int64, error) {
 	c := r.Config
 	if r.Selected != "" && c.threshold(r.Selected) == 0 {
-		return nil, "", ErrPeriod
+		return nil, "", 0, ErrPeriod
 	}
 	if !c.Enabled {
-		return nil, "disabled", nil
+		return nil, "disabled", 0, nil
 	}
 	if r.User.Started == nil {
-		return nil, "not_started", nil
+		return nil, "not_started", 0, nil
 	}
 	elapsed := r.User.elapsed(now)
 	var due []string
+	var next int64
 	add := func(id string, enabled bool) {
 		if !enabled || r.Selected != "" && r.Selected != id {
 			return
 		}
-		if ms := c.threshold(id); ms > 0 && elapsed >= ms {
+		ms := c.threshold(id)
+		if ms <= 0 {
+			return
+		}
+		if elapsed < ms {
+			at := r.User.Started.UnixMilli() + max(0, r.User.Paused) + ms
+			if next == 0 || at < next {
+				next = at
+			}
+		} else {
 			due = append(due, id)
 		}
 	}
@@ -107,7 +124,7 @@ func (r Check) due(now time.Time) ([]string, string, error) {
 		}
 	}
 	if len(due) == 0 {
-		return nil, "not_due", nil
+		return nil, "not_due", next, nil
 	}
 	sort.Slice(due, func(i, j int) bool {
 		a, b := c.threshold(due[i]), c.threshold(due[j])
@@ -116,16 +133,23 @@ func (r Check) due(now time.Time) ([]string, string, error) {
 		}
 		return a < b
 	})
-	return due, "processed", nil
+	return due, "processed", next, nil
 }
 
 type Membership func(context.Context, string, string, int64) (string, error)
 
 func (s *Store) Check(ctx context.Context, req Check, member Membership) (Result, error) {
 	due, status, err := req.due(time.Now())
+	if err != nil {
+		return Result{}, err
+	}
+	return s.checkDue(ctx, req, member, due, status)
+}
+
+func (s *Store) checkDue(ctx context.Context, req Check, member Membership, due []string, status string) (Result, error) {
 	res := Result{Status: status}
-	if err != nil || len(due) == 0 {
-		return res, err
+	if len(due) == 0 {
+		return res, nil
 	}
 	if ch := req.Config.Channel; ch.Required {
 		skip, err := member(ctx, req.BotID, ch.ID, req.User.ID)

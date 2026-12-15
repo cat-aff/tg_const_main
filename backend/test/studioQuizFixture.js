@@ -104,6 +104,10 @@ async function replayStudioQuiz({ botId, claimQuizPromoCode, quizStats }) {
   ctx.callbackQuery = { data: next.callback_data };
   await updates.get('callback_query')(ctx);
   assert.equal(calls.at(-1)[1], 'Дякую');
+  return {
+    editorState: state,
+    updates: [{ text: '/start' }, ...[openQuiz, openQuiz, answer, next.callback_data].map(callbackData => ({ callbackData }))],
+  };
 }
 
 module.exports = { dependencies, telegramRecorder, replayStudioQuiz };

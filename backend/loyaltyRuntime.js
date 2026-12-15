@@ -21,6 +21,8 @@ const nodeService = createLoyaltyService({ ...models, telegramForBot: async (bot
 
 const service = {
   ...nodeService,
+  sweepEnabled: goRewards?.sweepEnabled,
+  sweepBatch: goRewards?.sweepBatch,
   checkUser(botId, user, config, selectedPeriod) {
     const engine = goRewards?.enabled(botId) ? goRewards : nodeService;
     return engine.checkUser(botId, user, config, selectedPeriod);

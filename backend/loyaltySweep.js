@@ -10,6 +10,12 @@ function createLoyaltySweep({ User, LoyaltyConfig, service, botId, publish, batc
     if (running) return;
     running = true;
     try {
+      // The Go scheduler owns its cursor and reads current eligibility itself.
+      // Never run the legacy sweep as well after a timeout or partial batch.
+      if (service.sweepEnabled?.(botId)) {
+        progress = await service.sweepBatch(botId, batchSize);
+        return;
+      }
       const config = await LoyaltyConfig.findOne({ botId }).lean();
       if (!config?.isEnabled || config.autoCheck === false) {
         cursor = undefined;

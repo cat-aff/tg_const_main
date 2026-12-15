@@ -1,10 +1,7 @@
 // Run explicitly after building backend-go. No production URI or Telegram access.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
 const { once } = require('node:events');
-const { resolve } = require('node:path');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const models = require('../models');
@@ -18,49 +15,32 @@ const config = {
   isEnabled: true, messages: { '1m': { enabled: true } },
   periodSettings: { [period]: { enabled: true, duration: { unit: 'minute', amount: 2 } } },
 };
-const binary = resolve(__dirname, '../../backend-go/build/rewards' + (process.platform === 'win32' ? '.exe' : ''));
-const key = randomBytes(32).toString('hex');
-let mongo, child, url, go, nodeClaim, claim;
-
-function start() {
-  return spawn(binary, [], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, MONGO_URI: mongo.getUri('compare'), GO_REWARDS_DB: 'compare',
-      GO_REWARDS_PORT: '0', GO_REWARDS_KEY: key, GO_REWARDS_TELEGRAM: 'disabled' },
-  });
-}
+const { startLocalGo } = require('../scripts/localGo');
+let mongo, server, url, key, go, nodeClaim, claim;
 
 before(async () => {
   mongo = await MongoMemoryServer.create({ binary: { version: '7.0.14' } });
   // Missing unique indexes must stop the service before it opens a port.
-  child = start();
-  assert.equal((await once(child, 'exit'))[0], 1);
-  await mongoose.connect(mongo.getUri('compare'));
+  const uri = mongo.getUri('compare');
+  const unindexed = startLocalGo(uri, 'compare');
+  assert.equal((await once(unindexed.child, 'exit'))[0], 1);
+  await mongoose.connect(uri);
   await Promise.all(Object.values(models).map(model => model.init()));
-  child = start();
-  child.stderr.pipe(process.stderr, { end: false });
-  const address = await Promise.race([
-    once(child.stdout, 'data').then(([chunk]) => chunk.toString().trim()),
-    once(child, 'exit').then(() => { throw new Error('Go service exited before readiness'); }),
-  ]);
-  assert.match(address, /^127\.0\.0\.1:\d+$/);
-  url = 'http://' + address;
+  server = startLocalGo(uri, 'compare');
+  const config = await server.ready();
+  key = config.GO_REWARDS_KEY;
+  url = 'http://127.0.0.1:' + config.GO_REWARDS_PORT;
   delete process.env.GO_REWARDS_BOTS;
   nodeClaim = require('../quizPromoCodes').claimQuizPromoCode;
   delete require.cache[require.resolve('../quizPromoCodes')];
   delete require.cache[require.resolve('../goRewards')];
-  Object.assign(process.env, { GO_REWARDS_BOTS: botId, GO_REWARDS_KEY: key, GO_REWARDS_PORT: address.split(':')[1] });
+  Object.assign(process.env, { GO_REWARDS_BOTS: botId, GO_SWEEP_BOTS: botId, GO_REPORTS: 'enabled', ...config });
   claim = require('../quizPromoCodes').claimQuizPromoCode;
   go = require('../loyaltyRuntime').service;
 }, { timeout: 90000 });
 
 after(async () => {
-  let exit = child?.exitCode;
-  if (child && exit === null && !child.signalCode) {
-    const stopped = once(child, 'exit');
-    child.kill();
-    [exit] = await stopped;
-  }
+  const exit = await server?.stop();
   await mongoose.disconnect();
   await mongo?.stop();
   if (url && process.platform !== 'win32') assert.equal(exit, 0, 'Go exited abnormally');
@@ -70,6 +50,10 @@ beforeEach(async () => {
     models.LoyaltyConfig, models.LoyaltyCheckJob, models.QuizStats];
   await Promise.all(fixtures.map(model => model.deleteMany({})));
 });
+require('./goSweepCases').registerSweepCases({ models, service: () => go, botId });
+require('./goReportCases').registerReportCases();
+require('./goScenarioCases').registerScenarioCases();
+
 async function user(id = userId) {
   return (await User.create({ botId, userId: id, isSubscribed: true, loyaltyStartedAt: new Date(Date.now() - 300000) })).toObject();
 }
@@ -199,7 +183,7 @@ test('Go outage before or after commit cannot lose or duplicate a quiz voucher',
 test('manual jobs and automatic sweeps share the same Go rewards and progress counters', async () => {
   const { createLoyaltyJobs } = require('../loyaltyJobs');
   const { createLoyaltySweep } = require('../loyaltySweep');
-  await models.Bot.create({ id: botId, token: 'test-1' });
+  await models.Bot.create({ id: botId, token: 'test-1', isActive: true });
   await models.LoyaltyConfig.create({ botId, ...config });
   await user();
   await stock(2);

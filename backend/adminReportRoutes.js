@@ -1,5 +1,6 @@
 const express = require('express');
 const { studioError } = require('./studioScenario');
+const reportEngine = require('./reportEngine');
 const { createOverviewReports } = require('./overviewReports');
 
 const QUERY_MS = 8000;
@@ -51,8 +52,7 @@ function createAdminReportRouter({ User, DailyUserActivity, BlockStats, ButtonSt
   async function summary(botId, query) {
     const range = dateRange(query);
     if (query.members !== '1') {
-      const { snapshotSummary } = await import('../demo/server/snapshot-summary.js');
-      return snapshotSummary(User.db.db, new URLSearchParams({ start: query.start, end: query.end, bot: botId }));
+      return reportEngine.summary(User.db.db, query.start, query.end, botId);
     }
     const [people, activity, ...counts] = await Promise.all([
       reportUsers(botId, query, 'userId -_id'),

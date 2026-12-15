@@ -1,3 +1,4 @@
+const { summary, overview } = require('./reportEngine');
 const REFRESH_MS = 60_000;
 const MAX_AGE_MS = 10 * REFRESH_MS;
 const COLLECTION = 'admin_overview_cache';
@@ -25,9 +26,8 @@ function createOverviewReports(getDb, { clock = Date.now } = {}) {
     if (!refreshing) {
       const end = today();
       refreshing = (async () => {
-        const { snapshotOverview } = await import('../demo/server/snapshot-summary.js');
         const db = getDb();
-        const reports = await snapshotOverview(db, end);
+        const reports = await overview(db, end);
         snapshot = { _id: 'overview', end, updatedAt: new Date(clock()), reports };
         try {
           await db.collection(COLLECTION).replaceOne({ _id: 'overview' }, snapshot, { upsert: true, maxTimeMS: 2000 });
@@ -41,9 +41,9 @@ function createOverviewReports(getDb, { clock = Date.now } = {}) {
   }
 
   async function read(query) {
-    const { snapshotSummary, overviewPeriods, overviewStart } = await import('../demo/server/snapshot-summary.js');
+    const { overviewPeriods, overviewStart } = await import('../demo/server/snapshot-summary.js');
     const end = today();
-    const liveQuery = () => snapshotSummary(getDb(), new URLSearchParams({ start: query.start, end: query.end }));
+    const liveQuery = () => summary(getDb(), query.start, query.end);
     if (query.end !== end || !overviewPeriods.some(days => overviewStart(end, days) === query.start)) {
       return liveQuery();
     }
