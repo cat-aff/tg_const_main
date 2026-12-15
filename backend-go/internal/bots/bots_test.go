@@ -222,6 +222,10 @@ func TestCrudAndPolling(t *testing.T) {
 	if got := f.call(t, "POST", "stop-all-bots", nil, 200); web.Int(got["stoppedCount"]) != 1 {
 		t.Fatal(got)
 	}
+	if got := f.call(t, "GET", path, nil, 200); got["isActive"] != false {
+		t.Fatal("stop all did not persist deactivation")
+	}
+	f.call(t, "GET", "health", nil, 200)
 	f.call(t, "POST", "stop-all-bots", nil, 200)
 	f.call(t, "POST", path+"/deactivate", nil, 200)
 	f.call(t, "GET", "health", nil, 200)

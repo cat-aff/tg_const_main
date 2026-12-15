@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: backend-go/Dockerfile
+    stop_grace_period: 60s
     environment:
+      BRANDBOT_TELEGRAM_CUTOVER_UNIX: ${BRANDBOT_TELEGRAM_CUTOVER_UNIX:-}
       BRANDBOT_TELEGRAM: ${BRANDBOT_TELEGRAM:-disabled}
       BRANDBOT_APPROVER: ${BRANDBOT_APPROVER:-disabled}

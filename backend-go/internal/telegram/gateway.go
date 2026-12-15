@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"brandbot/internal/providerhttp"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -37,7 +38,7 @@ func Status(err error) int {
 	return 0
 }
 func NewGateway(enabled bool, dir string) *Gateway {
-	return &Gateway{Enabled: enabled, Uploads: dir, HTTP: &http.Client{Timeout: 55 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Gateway{Enabled: enabled, Uploads: dir, HTTP: providerhttp.New(55 * time.Second)}
 }
 func (g *Gateway) Call(ctx context.Context, token, method string, fields map[string]any, result any) error {
 	data, err := json.Marshal(fields)

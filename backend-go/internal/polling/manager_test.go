@@ -60,6 +60,9 @@ func (m *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	m.calls = append(m.calls, body)
 	m.mu.Unlock()
 	var result any = true
+	if method == "getMe" {
+		result = doc{"id": 123, "username": "pilot_bot", "is_bot": true}
+	}
 	if method == "getUpdates" {
 		select {
 		case m.offsets <- web.Int(body["offset"]):
@@ -187,13 +190,38 @@ func TestPollThroughRestart(t *testing.T) {
 		}
 		return list[len(list)-1]
 	}
+	t.Setenv("BRANDBOT_TELEGRAM_CUTOVER_UNIX", "100")
 	m := start()
 	defer m.Stop(bot)
-	first := push(msg(10, "/start ad_launch"))
+	old := msg(1, "/start")
+	web.Map(old["message"])["date"] = 99
+	botInput := msg(2, "/start")
+	web.Map(botInput["message"])["from"] = doc{"id": 123, "is_bot": true}
+	member := func(id int, date int, status string) doc {
+		return doc{"update_id": id, "my_chat_member": doc{"from": from, "chat": from, "date": date, "new_chat_member": doc{"status": status}}}
+	}
+	missingID := msg(0, "/start")
+	delete(missingID, "update_id")
+	mock.events <- []doc{missingID, old, botInput, msg(3, "/unknown"), msg(4, "/start@other_bot"), cb(5, "bb:expired"),
+		member(6, 99, "member"), {"update_id": 7, "message": doc{"text": []int{1}}}}
+	mock.offset(t, 8)
+	if len(mock.messages()) != 0 {
+		t.Fatal("startup produced unsolicited messages")
+	}
+	for _, name := range []string{"users", "dailyactivitystats", "usernavigationpaths"} {
+		if n, err := db.Collection(name).CountDocuments(ctx, doc{}); err != nil || n != 0 {
+			t.Fatalf("unexpected startup writes to %s: %d %v", name, n, err)
+		}
+	}
+	boundary := msg(10, "/start@PiLoT_BoT ad_launch")
+	web.Map(boundary["message"])["date"] = 100
+	first := push(boundary)
 	if first["text"] != "<b>Привет</b>" || !m.Active()[bot] {
 		t.Fatal(first)
 	}
-	q := push(cb(11, callback(t, first, "Начать")))
+	click := cb(11, callback(t, first, "Начать"))
+	web.Map(web.Map(click["callback_query"])["message"])["date"] = 99
+	q := push(click)
 	if q["text"] != "Первый вопрос" {
 		t.Fatal(q)
 	}
@@ -203,6 +231,7 @@ func TestPollThroughRestart(t *testing.T) {
 		t.Fatal(q2)
 	}
 	m.Stop(bot)
+	t.Setenv("BRANDBOT_TELEGRAM_CUTOVER_UNIX", "")
 	next := start()
 	defer next.Stop(bot)
 	answer := cb(13, callback(t, q2, "Ок"))
@@ -250,7 +279,12 @@ func TestPollThroughRestart(t *testing.T) {
 	if n := len(mock.messages()); n != 10 {
 		t.Fatalf("duplicate sends: %d", n)
 	}
-	if got := push(msg(20, "/start"), msg(21, "/ask")); got["text"] != "Вы уже прошли эту викторину." {
+	pending := msg(20, "/start")
+	web.Map(pending["message"])["date"] = 99
+	if got := push(pending); got["text"] != "<b>Привет</b>" {
+		t.Fatal("ordinary restart discarded pending update", got)
+	}
+	if got := push(msg(21, "/ask")); got["text"] != "Вы уже прошли эту викторину." {
 		t.Fatal(got)
 	}
 	newUser := msg(22, "/start done")
@@ -309,6 +343,44 @@ func TestPollThroughRestart(t *testing.T) {
 			if n, err := db.Collection(collection).CountDocuments(ctx, doc{"$or": []doc{{"quizId": fmt.Sprint(quizID), "activated": true}, {"blockId": fmt.Sprint(quizID)}}}); n != 1 || err != nil {
 				t.Fatalf("%s count=%d err=%v", collection, n, err)
 			}
+		}
+		batch := []doc{member(26, 101, "kicked"), msg(27, "/start")}
+		push(batch...)
+		restarted.Stop(bot)
+		replay := start()
+		defer replay.Stop(bot)
+		before := len(mock.messages())
+		push(batch...)
+		if len(mock.messages()) != before {
+			t.Fatal("replayed /start sent twice")
+		}
+		if err := db.Collection("users").FindOne(ctx, doc{"userId": 301, "isSubscribed": true, "subscriptionHistory": doc{"$size": 2}}).Err(); err != nil {
+			t.Fatal("replayed member update overrode later subscription", err)
+		}
+		mock.mu.Lock()
+		mock.rejectNext = 403
+		mock.mu.Unlock()
+		push(msg(28, "/start"))
+		if len(mock.messages()) != before {
+			t.Fatal("blocked chat received a fallback")
+		}
+		if err := db.Collection("users").FindOne(ctx, doc{"userId": 301, "isSubscribed": false}).Err(); err != nil {
+			t.Fatal("blocked chat remained subscribed", err)
+		}
+		mock.mu.Lock()
+		mock.rejectNext = 400
+		mock.mu.Unlock()
+		if got := push(msg(29, "/start"), msg(30, "/start")); got["text"] != "Меню" || len(mock.messages()) != before+2 {
+			t.Fatal("bad message stalled polling", got)
+		}
+	}
+}
+
+func TestCutoverRejectsInvalidConfiguration(t *testing.T) {
+	for _, value := range []string{"not-a-date", "-1", "1700000000000"} {
+		t.Setenv("BRANDBOT_TELEGRAM_CUTOVER_UNIX", value)
+		if _, err := telegramCutover(); err == nil {
+			t.Fatalf("invalid cutoff accepted: %s", value)
 		}
 	}
 }

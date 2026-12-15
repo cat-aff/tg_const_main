@@ -5,9 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"brandbot/internal/providerhttp"
 	"brandbot/internal/studio"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"golang.org/x/sync/singleflight"
@@ -40,36 +39,7 @@ func validEndpoint(raw string) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
 
-func providerDial(ctx context.Context, network, address string) (net.Conn, error) {
-	dialer := net.Dialer{Timeout: 6 * time.Second, KeepAlive: 30 * time.Second}
-	conn, err := dialer.DialContext(ctx, network, address)
-	var dns *net.DNSError
-	if !errors.As(err, &dns) || (!dns.IsNotFound && !dns.IsTemporary) {
-		return conn, err
-	}
-	host, port, splitErr := net.SplitHostPort(address)
-	if splitErr != nil {
-		return nil, err
-	}
-	// Use the original TLS hostname even when the container resolver fails.
-	for _, server := range []string{"1.1.1.1:53", "8.8.8.8:53"} {
-		resolver := net.Resolver{PreferGo: true, Dial: func(c context.Context, n, _ string) (net.Conn, error) { return dialer.DialContext(c, n, server) }}
-		lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
-		ips, lookupErr := resolver.LookupIP(lookup, "ip4", host)
-		cancel()
-		if lookupErr == nil && len(ips) > 0 {
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-		}
-	}
-	return nil, err
-}
-
-func newHTTPClient() *http.Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.DialContext = providerDial
-	return &http.Client{Timeout: 8 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
+func newHTTPClient() *http.Client { return providerhttp.New(8 * time.Second) }
 
 type client struct {
 	http              *http.Client

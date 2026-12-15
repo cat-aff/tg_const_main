@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"brandbot/internal/keyboard"
 	"brandbot/internal/rewards"
 	"brandbot/internal/scenario"
 	"brandbot/internal/telegram"
@@ -19,6 +22,7 @@ import (
 
 type person struct {
 	ID       int64
+	IsBot    bool `json:"is_bot"`
 	Username string
 	First    string `json:"first_name"`
 	Last     string `json:"last_name"`
@@ -26,6 +30,7 @@ type person struct {
 type message struct {
 	From, Chat person
 	Text       string
+	Date       int64
 }
 type update struct {
 	ID       int64 `json:"update_id"`
@@ -37,8 +42,47 @@ type update struct {
 	} `json:"callback_query"`
 	Member struct {
 		Chat, From person
+		Date       int64
 		New        struct{ Status string } `json:"new_chat_member"`
 	} `json:"my_chat_member"`
+}
+
+// Only set during the handoff from Node. Normal restarts must retain pending
+// updates. Never calculate a moving cutoff from the worker's startup time.
+func telegramCutover() (int64, error) {
+	raw := strings.TrimSpace(os.Getenv("BRANDBOT_TELEGRAM_CUTOVER_UNIX"))
+	if raw == "" {
+		return 0, nil
+	}
+	stamp, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || stamp <= 0 || stamp > time.Now().Unix() {
+		return 0, errors.New("invalid cutover timestamp")
+	}
+	return stamp, nil
+}
+
+func (u update) accept(cutover int64, username string) bool {
+	if p := u.sender(); p.ID <= 0 || p.ID >= 1<<53 || p.IsBot {
+		return false
+	}
+	if u.Callback.ID != "" {
+		// callback.message.date is the original post, not the click.
+		return true
+	}
+	date := u.Message.Date
+	if u.Member.Chat.ID != 0 {
+		date = u.Member.Date
+	}
+	if date > 0 && date < cutover {
+		return false
+	}
+	if strings.HasPrefix(u.Message.Text, "/") {
+		cmd, _, _ := strings.Cut(u.Message.Text, " ")
+		if _, target, ok := strings.Cut(cmd, "@"); ok {
+			return target != "" && strings.EqualFold(target, username)
+		}
+	}
+	return true
 }
 
 func (u update) sender() person {
@@ -52,17 +96,14 @@ func (u update) sender() person {
 }
 func (w *worker) handle(ctx context.Context, u update) error {
 	p := u.sender()
-	if p.ID <= 0 {
-		return nil
-	}
 	if u.Member.Chat.ID != 0 {
 		if u.Member.Chat.ID != p.ID {
 			return nil
 		}
 		if u.Member.New.Status == "kicked" || u.Member.New.Status == "left" {
-			return w.unsubscribe(ctx, p.ID)
+			return w.unsubscribe(ctx, p.ID, u.ID)
 		}
-		return w.user(ctx, p, "", "message")
+		return w.user(ctx, p, u.ID, "", "message")
 	}
 	chat := u.Message.Chat.ID
 	input := scenario.Update{Text: u.Message.Text}
@@ -73,13 +114,15 @@ func (w *worker) handle(ctx context.Context, u update) error {
 	if u.Callback.ID != "" {
 		chat = u.Callback.Message.Chat.ID
 		action = "callback"
-		_ = w.tg.Call(ctx, w.token, "answerCallbackQuery", doc{"callback_query_id": u.Callback.ID}, nil)
+		ackCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = w.tg.Call(ackCtx, w.token, "answerCallbackQuery", doc{"callback_query_id": u.Callback.ID}, nil)
+		cancel()
 		if !strings.HasPrefix(u.Callback.Data, "bb:") {
 			return nil
 		}
 		input = scenario.Update{CallbackData: u.Callback.Data}
 	}
-	if chat == 0 || input.Text == "" && input.CallbackData == "" {
+	if chat == 0 || chat <= -(1<<53) || chat >= 1<<53 || input.Text == "" && input.CallbackData == "" {
 		return nil
 	}
 	loyalty := w.db.Collection("loyaltyconfigs").FindOne(ctx, doc{"botId": w.id, "isEnabled": true}, options.FindOne().SetProjection(doc{"_id": 1})).Err()
@@ -88,21 +131,25 @@ func (w *worker) handle(ctx context.Context, u update) error {
 	}
 	event := scenario.Event{BotID: w.id, UserID: p.ID, ChatID: chat, UpdateID: &u.ID, Update: input, LoyaltyEnabled: loyalty == nil}
 	_, err := w.sessions.Process(ctx, event, w.version, func(d *scenario.Delivery) error {
-		if err := w.user(ctx, p, input.Text, action); err != nil {
+		if d.Step.Kind == "ignored" && (action == "callback" || action == "command") {
+			return nil
+		}
+		if err := w.user(ctx, p, u.ID, input.Text, action); err != nil {
 			return err
 		}
 		if err := w.activity(ctx, event, d); err != nil {
 			return err
 		}
 		err := w.respond(ctx, event, d)
-		switch telegram.Status(err) {
-		case 403:
+		switch status := telegram.Status(err); {
+		case status == 403:
 			if chat == p.ID {
-				return w.unsubscribe(ctx, p.ID)
+				return w.unsubscribe(ctx, p.ID, u.ID)
 			}
 			return nil
-		case 400:
+		case status == 400 || status == 413 || errors.Is(err, keyboard.ErrInvalid):
 			// A bad published message should not block all subsequent updates.
+			log.Printf("bot %s: invalid content for update %d (%T, Telegram status %d)", w.id, u.ID, err, status)
 			_ = w.tg.Call(ctx, w.token, "sendMessage", doc{"chat_id": chat, "text": "Этот блок недоступен. Попробуйте /start."}, nil)
 			return nil
 		}
@@ -110,12 +157,13 @@ func (w *worker) handle(ctx context.Context, u update) error {
 	})
 	return err
 }
-func (w *worker) unsubscribe(ctx context.Context, id int64) error {
+func (w *worker) unsubscribe(ctx context.Context, id, updateID int64) error {
 	users := w.db.Collection("users")
 	filter := doc{"botId": w.id, "userId": id, "isSubscribed": true}
 	var row struct {
-		Since   time.Time `bson:"lastSubscribedAt"`
-		History []doc     `bson:"subscriptionHistory"`
+		SubscriptionUpdate `bson:",inline"`
+		Since              time.Time `bson:"lastSubscribedAt"`
+		History            []doc     `bson:"subscriptionHistory"`
 	}
 	err := users.FindOne(ctx, filter).Decode(&row)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -124,8 +172,11 @@ func (w *worker) unsubscribe(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	if row.ID > updateID && row.recent() {
+		return nil
+	}
 	now := time.Now()
-	set := doc{"isSubscribed": false, "lastUnsubscribedAt": now}
+	set := doc{"isSubscribed": false, "lastUnsubscribedAt": now, "goSubscriptionUpdate": updateID, "goSubscriptionAt": now}
 	if n := len(row.History); n > 0 {
 		set[fmt.Sprintf("subscriptionHistory.%d.unsubscribedAt", n-1)] = now
 	}
@@ -141,22 +192,40 @@ func startCommand(text string) (string, bool) {
 	cmd, _, _ = strings.Cut(cmd, "@")
 	return strings.TrimSpace(param), cmd == "/start"
 }
-func (w *worker) user(ctx context.Context, p person, text, action string) error {
+
+// A batch may be replayed after another chat's delivery failed. Replaying a
+// previous member event must not undo the newer /start (already deduplicated
+// by Sessions). Telegram can reset update IDs after a week of inactivity.
+type SubscriptionUpdate struct {
+	ID int64     `bson:"goSubscriptionUpdate"`
+	At time.Time `bson:"goSubscriptionAt"`
+}
+
+func (s SubscriptionUpdate) recent() bool {
+	return time.Since(s.At) < 7*24*time.Hour
+}
+
+func (w *worker) user(ctx context.Context, p person, updateID int64, text, action string) error {
 	users := w.db.Collection("users")
 	filter := doc{"botId": w.id, "userId": p.ID}
 	var prev struct {
-		rewards.User `bson:",inline"`
-		First        time.Time `bson:"firstSubscribedAt"`
-		Source       string    `bson:"firstSource"`
-		Last         time.Time `bson:"lastActivityTime"`
+		rewards.User       `bson:",inline"`
+		SubscriptionUpdate `bson:",inline"`
+		First              time.Time `bson:"firstSubscribedAt"`
+		Source             string    `bson:"firstSource"`
+		Last               time.Time `bson:"lastActivityTime"`
 	}
 	err := users.FindOne(ctx, filter).Decode(&prev)
 	create := errors.Is(err, mongo.ErrNoDocuments)
 	if err != nil && !create {
 		return err
 	}
+	if prev.SubscriptionUpdate.ID >= updateID && prev.recent() {
+		return nil
+	}
 	now := time.Now().UTC()
 	set := doc{"isSubscribed": true, "username": p.Username, "firstName": p.First, "lastName": p.Last, "lastActivityTime": now, "lastActivityAction": action}
+	set["goSubscriptionUpdate"], set["goSubscriptionAt"] = updateID, now
 	inc := doc{}
 	update := doc{"$set": set, "$inc": inc, "$setOnInsert": doc{"firstSubscribedAt": now}}
 	if prev.Started == nil {

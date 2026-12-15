@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"brandbot/internal/providerhttp"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -31,7 +32,7 @@ type Client struct {
 func New(db *mongo.Database) *Client {
 	return &Client{
 		bots:  db.Collection("bots"),
-		http:  &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http:  providerhttp.New(10 * time.Second),
 		cache: map[string]credential{},
 	}
 }

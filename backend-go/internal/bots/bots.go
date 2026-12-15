@@ -321,7 +321,21 @@ func (s *service) processes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) stopAll(w http.ResponseWriter, r *http.Request) {
+	// Persist the desired state first. Include workers still starting, even
+	// when they have not registered with Active yet.
+	filter := bson.M{"isActive": true}
+	cur, err := s.bots.Find(r.Context(), filter, options.Find().SetProjection(bson.M{"id": 1}))
+	var bots []struct{ ID string }
+	if failed(w, err) || failed(w, cur.All(r.Context(), &bots)) {
+		return
+	}
+	if _, err = s.bots.UpdateMany(r.Context(), filter, bson.M{"$set": bson.M{"isActive": false}}); failed(w, err) {
+		return
+	}
 	active := s.runtime.Active()
+	for _, b := range bots {
+		active[b.ID] = true
+	}
 	if len(active) == 0 {
 		web.JSON(w, 200, bson.M{"success": true, "message": "Нет активных процессов для остановки", "stoppedCount": 0})
 		return

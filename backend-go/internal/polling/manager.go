@@ -27,14 +27,15 @@ import (
 
 type doc = bson.M
 type Manager struct {
-	ctx     context.Context
-	db      *mongo.Database
-	tg      *telegram.Gateway
-	store   *rewards.Store
-	Loyalty func(context.Context, string, int64) (string, error)
-	Sweep   func(context.Context, string)
-	mu      sync.Mutex
-	bots    map[string]*worker
+	ctx       context.Context
+	db        *mongo.Database
+	tg        *telegram.Gateway
+	store     *rewards.Store
+	Loyalty   func(context.Context, string, int64) (string, error)
+	Sweep     func(context.Context, string)
+	mu        sync.Mutex
+	lifecycle sync.Map // bot ID -> *sync.Mutex, independent of health reads
+	bots      map[string]*worker
 }
 type worker struct {
 	*Manager
@@ -73,9 +74,15 @@ func New(ctx context.Context, db *mongo.Database, tg *telegram.Gateway, store *r
 	return &Manager{ctx: ctx, db: db, tg: tg, store: store, bots: map[string]*worker{}}
 }
 func (m *Manager) Validate(ctx context.Context, token string) error {
+	_, err := m.identity(ctx, token)
+	return err
+}
+func (m *Manager) identity(ctx context.Context, token string) (person, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	return m.tg.Call(ctx, token, "getMe", map[string]any{}, nil)
+	var me person
+	err := m.tg.Call(ctx, token, "getMe", map[string]any{}, &me)
+	return me, err
 }
 
 var command = regexp.MustCompile("^[a-z0-9_]{1,32}$")
@@ -145,18 +152,34 @@ func first(values ...string) string {
 	}
 	return ""
 }
+func (m *Manager) lock(id string) func() {
+	v, _ := m.lifecycle.LoadOrStore(id, &sync.Mutex{})
+	lock := v.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
 func (m *Manager) Start(ctx context.Context, id string) error {
+	defer m.lock(id)()
+	return m.start(ctx, id)
+}
+func (m *Manager) start(ctx context.Context, id string) error {
 	if !m.tg.Enabled {
 		return telegram.ErrUnavailable
 	}
+	if err := m.ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.ctx.Err() != nil {
-		return m.ctx.Err()
+	if w := m.bots[id]; w != nil {
+		select {
+		case <-w.done:
+			delete(m.bots, id)
+		default:
+			m.mu.Unlock()
+			return nil
+		}
 	}
-	if m.bots[id] != nil {
-		return nil
-	}
+	m.mu.Unlock()
 	var bot struct {
 		Token string
 		State doc `bson:"editorState"`
@@ -164,14 +187,19 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	if err := m.db.Collection("bots").FindOne(ctx, doc{"id": id, "isActive": true}, options.FindOne().SetProjection(doc{"token": 1, "editorState": 1})).Decode(&bot); err != nil {
 		return err
 	}
+	w := &worker{Manager: m, sessions: scenario.NewLiveSessions(m.db), id: id, token: bot.Token, done: make(chan struct{})}
+	if err := w.compile(bot.State); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.ctx.Err(); err != nil {
+		return err
+	}
 	for _, active := range m.bots {
 		if active.token == bot.Token {
 			return errors.New("bot already polling")
 		}
-	}
-	w := &worker{Manager: m, sessions: scenario.NewLiveSessions(m.db), id: id, token: bot.Token, done: make(chan struct{})}
-	if err := w.compile(bot.State); err != nil {
-		return err
 	}
 	run, cancel := context.WithCancel(m.ctx)
 	w.cancel = cancel
@@ -188,15 +216,26 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	return nil
 }
 func (m *Manager) Stop(id string) {
+	defer m.lock(id)()
+	m.stop(id)
+}
+func (m *Manager) stop(id string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if w := m.bots[id]; w != nil {
+	w := m.bots[id]
+	m.mu.Unlock()
+	if w != nil {
 		w.cancel()
 		<-w.done
+		m.mu.Lock()
 		delete(m.bots, id)
+		m.mu.Unlock()
 	}
 }
-func (m *Manager) Reload(id string) { m.Stop(id); _ = m.Start(m.ctx, id) }
+func (m *Manager) Reload(id string) {
+	defer m.lock(id)()
+	m.stop(id)
+	_ = m.start(m.ctx, id)
+}
 func (m *Manager) Active() map[string]bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -218,34 +257,43 @@ func (m *Manager) Run() {
 		}
 	}()
 	for m.ctx.Err() == nil {
-		cur, err := m.db.Collection("bots").Find(m.ctx, doc{"isActive": true}, options.Find().SetProjection(doc{"id": 1}))
-		var bots []struct{ ID string }
-		if err == nil && cur.All(m.ctx, &bots) == nil {
-			active := m.Active()
-			for _, b := range bots {
-				delete(active, b.ID)
-				m.mu.Lock()
-				w := m.bots[b.ID]
-				m.mu.Unlock()
-				if w != nil {
-					select {
-					case <-w.done:
-						m.Stop(b.ID)
-					default:
-						continue
-					}
-				}
-				_ = m.Start(m.ctx, b.ID)
-			}
-			for id := range active {
-				m.Stop(id)
-			}
-		}
+		m.reconcile()
 		select {
 		case <-m.ctx.Done():
 			return
 		case <-ticker.C:
 		}
+	}
+}
+func (m *Manager) reconcile() {
+	// Capture identities before the read. A concurrent reload may replace
+	// a worker while the database is returning an older activation state.
+	m.mu.Lock()
+	previous := make(map[string]*worker, len(m.bots))
+	for id, w := range m.bots {
+		previous[id] = w
+	}
+	m.mu.Unlock()
+	cur, err := m.db.Collection("bots").Find(m.ctx, doc{"isActive": true}, options.Find().SetProjection(doc{"id": 1}))
+	var bots []struct{ ID string }
+	if err != nil || cur.All(m.ctx, &bots) != nil {
+		return
+	}
+	for _, b := range bots {
+		delete(previous, b.ID)
+		if err := m.Start(m.ctx, b.ID); err != nil && m.ctx.Err() == nil && !errors.Is(err, mongo.ErrNoDocuments) {
+			log.Printf("cannot start bot %s (%T)", b.ID, err)
+		}
+	}
+	for id, w := range previous {
+		unlock := m.lock(id)
+		m.mu.Lock()
+		same := m.bots[id] == w
+		m.mu.Unlock()
+		if same {
+			m.stop(id)
+		}
+		unlock()
 	}
 }
 func sleep(ctx context.Context, d time.Duration) bool {
@@ -257,24 +305,24 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 func (w *worker) poll(ctx context.Context) {
-	if w.Validate(ctx, w.token) != nil {
+	cutover, err := telegramCutover()
+	if err != nil {
+		log.Printf("bot %s: invalid BRANDBOT_TELEGRAM_CUTOVER_UNIX", w.id)
+		return
+	}
+	me, err := w.identity(ctx, w.token)
+	if err != nil {
 		return
 	}
 	if err := w.tg.Call(ctx, w.token, "deleteWebhook", doc{"drop_pending_updates": false}, nil); err != nil {
 		return
 	}
 	_ = w.tg.Call(ctx, w.token, "setMyCommands", doc{"commands": w.commands}, nil)
-	if w.Sweep != nil {
-		loop, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() { defer close(done); w.Sweep(loop, w.id) }()
-		defer func() { cancel(); <-done }()
-	}
 	// Confirm initial readiness immediately, then switch to long polling.
 	timeout := 0
 	offset := int64(0)
 	for ctx.Err() == nil {
-		var events []update
+		var events []json.RawMessage
 		err := w.tg.Call(ctx, w.token, "getUpdates", doc{"offset": offset, "timeout": timeout, "allowed_updates": []string{"message", "callback_query", "my_chat_member"}}, &events)
 		if err != nil {
 			if telegram.Status(err) == 401 || telegram.Status(err) == 409 {
@@ -290,12 +338,37 @@ func (w *worker) poll(ctx context.Context) {
 			}
 			continue
 		}
+		// Do not schedule work until Telegram accepts this poller.
+		if timeout == 0 && w.Sweep != nil {
+			loop, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() { defer close(done); w.Sweep(loop, w.id) }()
+			defer func() { cancel(); <-done }()
+		}
 		timeout = 25
 		w.last.Store(time.Now().Unix())
 		// Independent users can run concurrently. A batch is acknowledged only
 		// after every ordered user queue is durable.
 		var groups [16][]update
-		for _, event := range events {
+		next := offset
+		for _, raw := range events {
+			// encoding/json keeps decoding other fields after a type error.
+			// Retain the ID to acknowledge a malformed payload without
+			// dispatching it or poisoning the rest of the batch.
+			event := update{ID: -1}
+			decodeErr := json.Unmarshal(raw, &event)
+			if event.ID < 0 || event.ID >= 1<<53 {
+				log.Printf("bot %s: invalid Telegram update ID", w.id)
+				continue
+			}
+			next = max(next, event.ID+1)
+			if decodeErr != nil {
+				log.Printf("bot %s: invalid Telegram update %d", w.id, event.ID)
+				continue
+			}
+			if !event.accept(cutover, me.Username) {
+				continue
+			}
 			index := uint64(event.sender().ID) % uint64(len(groups))
 			groups[index] = append(groups[index], event)
 		}
@@ -307,10 +380,17 @@ func (w *worker) poll(ctx context.Context) {
 			}
 			wg.Go(func() {
 				for _, event := range group {
-					if err := w.handle(ctx, event); err != nil {
+					eventCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+					err := w.handle(eventCtx, event)
+					cancel()
+					if err != nil {
+						if ctx.Err() == nil {
+							log.Printf("bot %s: retry required for update %d (%T, Telegram status %d)", w.id, event.ID, err, telegram.Status(err))
+						}
 						failed.Store(true)
 						return
 					}
+					w.last.Store(time.Now().Unix())
 				}
 			})
 		}
@@ -318,8 +398,9 @@ func (w *worker) poll(ctx context.Context) {
 		if failed.Load() {
 			return
 		}
-		if len(events) > 0 {
-			offset = events[len(events)-1].ID + 1
+		if len(events) > 0 && next == offset {
+			return // no safe offset, avoid a busy loop on malformed responses
 		}
+		offset = next
 	}
 }

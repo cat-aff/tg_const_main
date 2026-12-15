@@ -301,6 +301,13 @@ func (s *Sessions) Process(ctx context.Context, event Event, expectedVersion str
 			return Outcome{}, err
 		}
 		next.ReplyVisible = d.ReplyVisible
+		// Once Telegram accepts a reply, finish the checkpoint even when
+		// a reload or shutdown cancels polling at exactly this point.
+		if s.live {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+		}
 	}
 	if exists {
 		result, err := sessions.ReplaceOne(ctx, bson.M{"_id": key, "last": previous.Last, "updated": previous.Updated}, next)
