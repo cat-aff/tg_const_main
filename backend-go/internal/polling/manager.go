@@ -1,0 +1,323 @@
+// Package polling owns one long-polling worker per Telegram token. Workers
+// run in the standalone server only. They are never started by cmd/rewards.
+package polling
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"brandbot/internal/keyboard"
+	"brandbot/internal/rewards"
+	"brandbot/internal/scenario"
+	"brandbot/internal/telegram"
+	"brandbot/internal/web"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type doc = bson.M
+type Manager struct {
+	ctx     context.Context
+	db      *mongo.Database
+	tg      *telegram.Gateway
+	store   *rewards.Store
+	Loyalty func(context.Context, string, int64) (string, error)
+	Sweep   func(context.Context, string)
+	mu      sync.Mutex
+	bots    map[string]*worker
+}
+type worker struct {
+	*Manager
+	sessions           *scenario.Sessions
+	id, token, version string
+	revision           int64
+	studio             bool
+	blocks             map[string]*block
+	commands           []map[string]string
+	cancel             context.CancelFunc
+	done               chan struct{}
+	last               atomic.Int64
+}
+type block struct {
+	keyboard.Block
+	Type, Command, Title, Name, Description                                                                   string
+	Text, Message, Success, Failure, SuccessMessage, FailureMessage, FinalSuccessMessage, FinalFailureMessage string
+	Assets                                                                                                    []asset
+	MediaFiles                                                                                                []telegram.File
+	TextFormatted, SuccessFormatted, FailureFormatted                                                         bool
+	Questions                                                                                                 []question     `json:"questions"`
+	LegacyButtons                                                                                             []legacyButton `json:"-"`
+}
+type legacyButton struct{ Text, URL string }
+type asset struct{ Filename, Type string }
+type question struct {
+	Text, Message string
+	Formatted     bool
+	Options       []string
+	Buttons       []legacyButton
+	MediaFiles    []telegram.File
+	Assets        []asset
+}
+
+func New(ctx context.Context, db *mongo.Database, tg *telegram.Gateway, store *rewards.Store) *Manager {
+	return &Manager{ctx: ctx, db: db, tg: tg, store: store, bots: map[string]*worker{}}
+}
+func (m *Manager) Validate(ctx context.Context, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return m.tg.Call(ctx, token, "getMe", map[string]any{}, nil)
+}
+
+var command = regexp.MustCompile("^[a-z0-9_]{1,32}$")
+
+func (w *worker) compile(state doc) error {
+	var err error
+	w.version, err = scenario.Version(state)
+	if err != nil {
+		return err
+	}
+	studio := web.Map(state["studio"])
+	blocks := web.List(studio["blocks"])
+	w.studio = len(blocks) > 0
+	if w.studio {
+		w.revision = web.Int(studio["revision"])
+	} else {
+		blocks = web.List(state["blocks"])
+	}
+	w.blocks = map[string]*block{}
+	menu := map[string]string{}
+	for _, raw := range blocks {
+		data, err := json.Marshal(raw)
+		if err != nil {
+			return err
+		}
+		var b block
+		if err = json.Unmarshal(data, &b); err != nil {
+			return err
+		}
+		for _, q := range b.Questions {
+			b.Block.Questions = append(b.Block.Questions, keyboard.Question{Options: q.Options})
+		}
+		if !w.studio {
+			for _, v := range web.List(web.Map(raw)["buttons"]) {
+				item := web.Map(v)
+				b.LegacyButtons = append(b.LegacyButtons, legacyButton{web.String(item["text"]), web.String(item["url"])})
+			}
+		}
+		w.blocks[string(b.ID)] = &b
+		cmd := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(b.Command), "/"))
+		if !command.MatchString(cmd) || menu[cmd] != "" {
+			continue
+		}
+		label := []rune(first(b.Description, b.Name, b.Title, cmd))
+		menu[cmd] = string(label[:min(50, len(label))])
+	}
+	if w.blocks["start"] == nil {
+		return scenario.ErrInvalid
+	}
+	ids := []string{}
+	for k := range menu {
+		ids = append(ids, k)
+	}
+	slices.Sort(ids)
+	w.commands = []map[string]string{}
+	for _, k := range ids[:min(100, len(ids))] {
+		w.commands = append(w.commands, map[string]string{"command": k, "description": menu[k]})
+	}
+	return nil
+}
+func first(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+func (m *Manager) Start(ctx context.Context, id string) error {
+	if !m.tg.Enabled {
+		return telegram.ErrUnavailable
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return m.ctx.Err()
+	}
+	if m.bots[id] != nil {
+		return nil
+	}
+	var bot struct {
+		Token string
+		State doc `bson:"editorState"`
+	}
+	if err := m.db.Collection("bots").FindOne(ctx, doc{"id": id, "isActive": true}, options.FindOne().SetProjection(doc{"token": 1, "editorState": 1})).Decode(&bot); err != nil {
+		return err
+	}
+	for _, active := range m.bots {
+		if active.token == bot.Token {
+			return errors.New("bot already polling")
+		}
+	}
+	w := &worker{Manager: m, sessions: scenario.NewLiveSessions(m.db), id: id, token: bot.Token, done: make(chan struct{})}
+	if err := w.compile(bot.State); err != nil {
+		return err
+	}
+	run, cancel := context.WithCancel(m.ctx)
+	w.cancel = cancel
+	m.bots[id] = w
+	go func() {
+		defer close(w.done)
+		defer cancel()
+		defer w.last.Store(0)
+		w.poll(run)
+		if run.Err() == nil {
+			log.Printf("polling stopped for bot %s, will reconcile on next check", w.id)
+		}
+	}()
+	return nil
+}
+func (m *Manager) Stop(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if w := m.bots[id]; w != nil {
+		w.cancel()
+		<-w.done
+		delete(m.bots, id)
+	}
+}
+func (m *Manager) Reload(id string) { m.Stop(id); _ = m.Start(m.ctx, id) }
+func (m *Manager) Active() map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	active := map[string]bool{}
+	for id, w := range m.bots {
+		active[id] = time.Since(time.Unix(w.last.Load(), 0)) < 150*time.Second
+	}
+	return active
+}
+func (m *Manager) Run() {
+	if !m.tg.Enabled {
+		return
+	}
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	defer func() {
+		for id := range m.Active() {
+			m.Stop(id)
+		}
+	}()
+	for m.ctx.Err() == nil {
+		cur, err := m.db.Collection("bots").Find(m.ctx, doc{"isActive": true}, options.Find().SetProjection(doc{"id": 1}))
+		var bots []struct{ ID string }
+		if err == nil && cur.All(m.ctx, &bots) == nil {
+			active := m.Active()
+			for _, b := range bots {
+				delete(active, b.ID)
+				m.mu.Lock()
+				w := m.bots[b.ID]
+				m.mu.Unlock()
+				if w != nil {
+					select {
+					case <-w.done:
+						m.Stop(b.ID)
+					default:
+						continue
+					}
+				}
+				_ = m.Start(m.ctx, b.ID)
+			}
+			for id := range active {
+				m.Stop(id)
+			}
+		}
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+func (w *worker) poll(ctx context.Context) {
+	if w.Validate(ctx, w.token) != nil {
+		return
+	}
+	if err := w.tg.Call(ctx, w.token, "deleteWebhook", doc{"drop_pending_updates": false}, nil); err != nil {
+		return
+	}
+	_ = w.tg.Call(ctx, w.token, "setMyCommands", doc{"commands": w.commands}, nil)
+	if w.Sweep != nil {
+		loop, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); w.Sweep(loop, w.id) }()
+		defer func() { cancel(); <-done }()
+	}
+	// Confirm initial readiness immediately, then switch to long polling.
+	timeout := 0
+	offset := int64(0)
+	for ctx.Err() == nil {
+		var events []update
+		err := w.tg.Call(ctx, w.token, "getUpdates", doc{"offset": offset, "timeout": timeout, "allowed_updates": []string{"message", "callback_query", "my_chat_member"}}, &events)
+		if err != nil {
+			if telegram.Status(err) == 401 || telegram.Status(err) == 409 {
+				return
+			}
+			delay := 3 * time.Second
+			var failure *telegram.Failure
+			if errors.As(err, &failure) && failure.RetryAfter > 0 {
+				delay = time.Duration(failure.RetryAfter) * time.Second
+			}
+			if !sleep(ctx, delay) {
+				return
+			}
+			continue
+		}
+		timeout = 25
+		w.last.Store(time.Now().Unix())
+		// Independent users can run concurrently. A batch is acknowledged only
+		// after every ordered user queue is durable.
+		var groups [16][]update
+		for _, event := range events {
+			index := uint64(event.sender().ID) % uint64(len(groups))
+			groups[index] = append(groups[index], event)
+		}
+		var wg sync.WaitGroup
+		var failed atomic.Bool
+		for _, group := range groups {
+			if len(group) == 0 {
+				continue
+			}
+			wg.Go(func() {
+				for _, event := range group {
+					if err := w.handle(ctx, event); err != nil {
+						failed.Store(true)
+						return
+					}
+				}
+			})
+		}
+		wg.Wait()
+		if failed.Load() {
+			return
+		}
+		if len(events) > 0 {
+			offset = events[len(events)-1].ID + 1
+		}
+	}
+}

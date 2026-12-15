@@ -51,8 +51,10 @@ async function collectFiles(db, pattern) {
 
 async function main() {
   const host = process.argv[2];
-  if (!host || !/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]+$/i.test(host)) {
-    throw Error('Usage: node ops/pull-flow-thumbnails.cjs <SSH host or alias>');
+  const legacy = process.argv[3] === '--legacy-node';
+  if (process.argv.length !== (legacy ? 4 : 3) ||
+    !host || !/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]+$/i.test(host)) {
+    throw Error('Usage: node ops/pull-flow-thumbnails.cjs <SSH host or alias> [--legacy-node]');
   }
   const { mediaFilename, thumbnailDirectory } = await import('../demo/server/flow-thumbnails.js');
   const client = new MongoClient(database, { serverSelectionTimeoutMS: 4000 });
@@ -65,9 +67,10 @@ async function main() {
     const allowed = new Set(files);
     await mkdir(thumbnailDirectory, { recursive: true });
     ssh = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10', host,
-      'docker exec -i tg_const_main-backend-1 nice -n 15 node -'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+      legacy ? 'docker exec -i tg_const_main-backend-1 nice -n 15 node -'
+        : 'docker exec -i tg_const_main-backend-1 nice -n 15 snapshot thumbnails'], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
     const exited = once(ssh, 'close');
-    ssh.stdin.end(`(${remoteProgram.toString()})(${JSON.stringify(files)}, ${mediaFilename});`);
+    ssh.stdin.end(legacy ? `(${remoteProgram.toString()})(${JSON.stringify(files)}, ${mediaFilename});` : JSON.stringify(files));
     let count = 0;
     for await (const line of createInterface({ input: ssh.stdout, crlfDelay: Infinity })) {
       const [filename, encoded] = JSON.parse(line);

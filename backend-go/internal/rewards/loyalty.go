@@ -3,9 +3,10 @@ package rewards
 import (
 	"context"
 	"errors"
-	"regexp"
 	"sort"
 	"time"
+
+	"brandbot/internal/periods"
 )
 
 type Check struct {
@@ -48,26 +49,21 @@ type Result struct {
 	Error         string `json:"error,omitempty"`
 }
 
-const day = 86400000
-
-var defaults = map[string]int64{"1m": 60000, "24h": day, "7d": 7 * day, "30d": 30 * day, "90d": 90 * day, "180d": 180 * day, "360d": 360 * day}
-var units = map[string]int64{"minute": 60000, "hour": 3600000, "day": day}
-var customID = regexp.MustCompile("^period-[a-f0-9]{24}$")
 var ErrPeriod = errors.New("unknown period")
 
 func (c Config) threshold(id string) int64 {
-	if _, builtin := defaults[id]; !builtin && !customID.MatchString(id) {
+	fallback := periods.BuiltIn[id]
+	if fallback == nil && !periods.Custom.MatchString(id) {
 		return 0
 	}
 	d := c.Settings[id].Duration
-	unit := units[d.Unit]
-	if unit > 0 && d.Amount > 0 && d.Amount <= float64(((1<<53)-1)/unit) && float64(int64(d.Amount)) == d.Amount {
-		return int64(d.Amount) * unit
+	if ms := periods.Milliseconds(d.Amount, d.Unit); ms > 0 {
+		return ms
 	}
-	return defaults[id]
+	return periods.Threshold(fallback)
 }
 
-func (u User) elapsed(now time.Time) int64 {
+func (u User) Elapsed(now time.Time) int64 {
 	if u.Started == nil {
 		return 0
 	}
@@ -95,7 +91,7 @@ func (r Check) plan(now time.Time) ([]string, string, int64, error) {
 	if r.User.Started == nil {
 		return nil, "not_started", 0, nil
 	}
-	elapsed := r.User.elapsed(now)
+	elapsed := r.User.Elapsed(now)
 	var due []string
 	var next int64
 	add := func(id string, enabled bool) {
@@ -115,11 +111,11 @@ func (r Check) plan(now time.Time) ([]string, string, int64, error) {
 			due = append(due, id)
 		}
 	}
-	for id := range defaults {
+	for id := range periods.BuiltIn {
 		add(id, c.Messages[id].Enabled)
 	}
 	for id, s := range c.Settings {
-		if customID.MatchString(id) {
+		if periods.Custom.MatchString(id) {
 			add(id, s.Enabled)
 		}
 	}

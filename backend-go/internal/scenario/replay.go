@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -21,6 +22,10 @@ type machine struct {
 	asking, finished, passed bool
 	question, correct        int
 	callbacks                map[string]action
+	started                  time.Time
+	answers                  []Answer
+	clicked                  *Button
+	completedType            string
 }
 
 func newMachine(r Request) (*machine, error) {
@@ -51,6 +56,7 @@ func (m *machine) advance(u Update) (Step, error) {
 	if !u.valid() {
 		return Step{}, ErrInvalid
 	}
+	m.clicked, m.completedType = nil, ""
 	step := m.apply(u)
 	step.BlockID = string(m.current)
 	return step, nil
@@ -83,12 +89,15 @@ func (m *machine) enter(id ID, remember bool) Step {
 		return Step{Kind: "unavailable"}
 	}
 	if m.completed[id] {
+		m.completedType = b.Type
 		return Step{Kind: "already_completed"}
 	}
 	if remember && m.current != "" && (m.studio && m.current != id || !m.studio && b.Type != "quiz") {
 		m.history = append(m.history, m.current)
 	}
 	m.current = id
+	m.started = time.Time{}
+	m.answers = nil
 	m.finished, m.passed, m.asking = false, false, false
 	m.question, m.correct = 0, 0
 	m.callbacks = nil
@@ -97,6 +106,7 @@ func (m *machine) enter(id ID, remember bool) Step {
 			return Step{Kind: "unavailable"}
 		}
 		m.asking = true
+		m.started = time.Now()
 		return m.prompt()
 	}
 	return Step{Kind: "block"}
@@ -193,6 +203,9 @@ func (m *machine) apply(update Update) Step {
 	if a.Type == "back" || text == "⬅️ Назад" && b.ID != "start" {
 		prev := ID("start")
 		if n := len(m.history); n > 0 {
+			if !m.studio {
+				m.clicked = &Button{ID: "back", Label: "⬅️ Назад"}
+			}
 			prev = m.history[n-1]
 			m.history = m.history[:n-1]
 		}
@@ -207,17 +220,20 @@ func (m *machine) apply(update Update) Step {
 			return m.enter("start", false)
 		}
 		if m.passed && b.SuccessTarget != "" && (a.Type == "continue" || text == "Продолжить" || text == "Продовжити") {
+			m.clicked = &Button{ID: ID(b.Type + "_success"), Label: "Продолжить", Target: b.SuccessTarget}
 			return m.follow(b.SuccessTarget)
 		}
 	}
 	if m.studio || (!m.asking && b.Type != "trivia") {
 		for _, button := range b.Buttons {
 			if a.Type == "transition" && button.ID == a.ButtonID {
+				m.clicked = &button
 				return m.follow(button.Target)
 			}
 			if a.Type != "" || button.Label != text || m.studio && b.inline(button) {
 				continue
 			}
+			m.clicked = &button
 			if button.transition() {
 				return m.follow(button.Target)
 			}
@@ -251,6 +267,7 @@ func (m *machine) answer(b Block, index int) Step {
 	if !m.studio {
 		correct = q.Buttons[index].IsCorrect
 	}
+	m.answers = append(m.answers, Answer{Index: index, Correct: correct})
 	if correct {
 		m.correct++
 	}
@@ -265,8 +282,10 @@ func (m *machine) answer(b Block, index int) Step {
 	step := Step{Kind: "quiz", Success: &passed, Score: &Score{CorrectAnswers: m.correct, TotalQuestions: len(b.Questions),
 		Percentage: int(math.Round(float64(m.correct) / float64(len(b.Questions)) * 100))}}
 	if !m.studio && b.ReturnToStart {
+		answers, started := m.answers, m.started
 		m.history = nil
 		m.enter("start", false)
+		m.answers, m.started = answers, started
 	}
 	return step
 }

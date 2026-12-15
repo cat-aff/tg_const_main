@@ -4,7 +4,7 @@ echo "🔍 Диагностика производительности бота"
 
 # Проверяем статус контейнеров
 echo "📊 Статус контейнеров:"
-docker-compose ps
+docker compose ps
 
 echo ""
 echo "💾 Использование ресурсов:"
@@ -12,7 +12,7 @@ docker stats --no-stream
 
 echo ""
 echo "📝 Последние логи бэкенда:"
-docker-compose logs backend --tail=20
+docker compose logs --tail=20 backend
 
 echo ""
 echo "🔧 Проверяем размер файлов данных:"
@@ -20,14 +20,14 @@ ls -lh backend/*.json backend/uploads/ backend/promocodes/ 2>/dev/null || echo "
 
 echo ""
 echo "🌐 Проверяем доступность API:"
-curl -s -w "Время ответа: %{time_total}s\n" http://95.164.119.96:3001/api/bots
+time docker compose exec -T backend wget -qO- http://127.0.0.1:3001/api/health || echo "API не подтвердил готовность"
 
 echo ""
-echo "📈 Проверяем процессы Node.js:"
-docker-compose exec backend ps aux | grep node || echo "Не удалось проверить процессы"
+echo "📈 Проверяем процессы бэкенда:"
+docker compose top backend || echo "Не удалось проверить процессы"
 
 echo ""
 echo "🔍 Проверяем использование памяти в контейнере:"
-docker-compose exec backend cat /proc/meminfo | head -5 || echo "Не удалось проверить память"
+docker compose exec -T backend cat /proc/meminfo | head -5 || echo "Не удалось проверить память"
 
 echo "✅ Диагностика завершена" 

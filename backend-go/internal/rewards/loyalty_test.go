@@ -9,6 +9,7 @@ import (
 )
 
 func TestPeriods(t *testing.T) {
+	const day = 86400000
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	c := Config{Enabled: true, Messages: map[string]Setting{}, Settings: map[string]Setting{}}
 	for id, ms := range map[string]int64{"1m": 60000, "24h": day, "7d": 7 * day, "30d": 30 * day, "90d": 90 * day, "180d": 180 * day, "360d": 360 * day} {
@@ -52,18 +53,18 @@ func TestElapsed(t *testing.T) {
 	left := time.UnixMilli(81000)
 	now := time.UnixMilli(101000)
 	u := User{Started: &start, Left: &left, Paused: 30000}
-	if u.elapsed(now) != 50000 {
+	if u.Elapsed(now) != 50000 {
 		t.Fatal("unsubscribed clock must stop")
 	}
 	u.Subscribed = true
-	if u.elapsed(now) != 70000 {
+	if u.Elapsed(now) != 70000 {
 		t.Fatal("resumed clock")
 	}
 	u.Paused = -1
-	if u.elapsed(now) != 100000 {
+	if u.Elapsed(now) != 100000 {
 		t.Fatal("negative pause")
 	}
-	if u.elapsed(time.UnixMilli(0)) != 0 {
+	if u.Elapsed(time.UnixMilli(0)) != 0 {
 		t.Fatal("future start")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"brandbot/internal/periods"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -58,7 +59,7 @@ func (d deadline) valid(req Check, now time.Time, due []string) bool {
 	// A previously issued flag disappearing is actionable immediately.
 	for _, id := range due {
 		flags := u.BuiltIn
-		if customID.MatchString(id) {
+		if periods.Custom.MatchString(id) {
 			flags = u.Custom
 		}
 		if !flags[id] {

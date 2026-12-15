@@ -10,6 +10,7 @@ const { pipeline } = require('node:stream/promises');
 const { createGunzip } = require('node:zlib');
 
 const { MongoClient, BSON } = createRequire(join(__dirname, '../demo/package.json'))('mongodb');
+const { excludedCollections } = require('./export-production-snapshot.cjs');
 const TARGET = 'mongodb://127.0.0.1:27178/tg_const_main_clone?directConnection=true';
 const TELEGRAM_TOKEN = /\d{5,20}:[A-Za-z0-9_-]{20,100}/;
 const BATCH_SIZE = 1000;
@@ -42,7 +43,8 @@ async function importRecords(db, input) {
       if (source.source !== 'tg_const_main' || source.format !== 1) throw Error('Unexpected snapshot format');
     } else if (record.collection) {
       const name = record.collection;
-      if (!/^[a-z][a-z0-9_]+$/.test(name) || Object.hasOwn(counts, name) || name === 'admin_sessions') {
+      if ((!/^[a-z][a-z0-9_]+$/.test(name) && name !== 'studioReferralUrls') ||
+        Object.hasOwn(counts, name) || excludedCollections.includes(name)) {
         throw Error('Unexpected source collection');
       }
       await closeCollection();
@@ -91,7 +93,7 @@ async function verifySanitization(db, botCount) {
     db.collection('adminaccounts').findOne({
       $or: [{ passwordHash: { $exists: true } }, { isActive: true }],
     }, { projection: { _id: 1 } }),
-    db.listCollections({ name: 'admin_sessions' }, { nameOnly: true }).hasNext(),
+    db.listCollections({ name: { $in: excludedCollections } }, { nameOnly: true }).hasNext(),
   ]);
   if (tokens.length !== botCount || tokens.some(token => !/^test-\d+$/.test(token))) {
     throw Error('Bot token placeholders did not match');
@@ -114,8 +116,10 @@ async function verifySnapshot(db) {
 async function main() {
   const host = process.argv[2];
   const verify = host === '--verify';
-  if (!verify && (!host || !/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]+$/i.test(host))) {
-    throw Error('Usage: node ops/pull-production-snapshot.cjs <SSH host or config alias | --verify>');
+  const legacy = process.argv[3] === '--legacy-node';
+  if (process.argv.length !== (legacy && !verify ? 4 : 3) ||
+    (!verify && (!host || !/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]+$/i.test(host)))) {
+    throw Error('Usage: node ops/pull-production-snapshot.cjs <SSH host or config alias> [--legacy-node] | --verify');
   }
   const client = new MongoClient(TARGET, { serverSelectionTimeoutMS: 4000 });
   let ssh;
@@ -126,15 +130,18 @@ async function main() {
     if (await db.listCollections({}, { nameOnly: true }).hasNext()) {
       throw Error('Local database is not empty. Use a fresh clone volume for a new export.');
     }
-    const exporter = await readFile(join(__dirname, 'export-production-snapshot.cjs'));
+    const exporter = legacy ? [await readFile(join(__dirname, 'export-production-snapshot.cjs'))] : [];
+    const remote = legacy
+      ? 'docker exec -i -e NODE_NO_WARNINGS=1 tg_const_main-backend-1 nice -n 10 node --max-old-space-size=256 -'
+      : 'docker exec -i tg_const_main-backend-1 nice -n 10 snapshot export';
     ssh = spawn('ssh', [
       '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=10',
-      host, 'docker exec -i -e NODE_NO_WARNINGS=1 tg_const_main-backend-1 nice -n 10 node --max-old-space-size=256 -',
+      host, remote,
     ], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
     const exited = once(ssh, 'close').then(([code]) => {
       if (code !== 0) throw Error('Production SSH read failed');
     });
-    const scriptSent = pipeline([exporter], ssh.stdin);
+    const scriptSent = pipeline(exporter, ssh.stdin);
     const stream = createGunzip();
     const transferred = pipeline(ssh.stdout, stream);
     const [counts] = await Promise.all([importRecords(db, stream), exited, scriptSent, transferred]);

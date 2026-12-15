@@ -14,14 +14,23 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// Sessions is the opt-in migration evaluator. It owns no Telegram connection
-// and only writes navigation checkpoints, never quiz results or rewards.
+// Sessions checkpoints navigation after the caller has processed the step.
 type Sessions struct {
 	db   *mongo.Database
+	live bool
 	bots sync.Map // bot ID -> *publication
 }
 
 func NewSessions(db *mongo.Database) *Sessions { return &Sessions{db: db} }
+
+// Never share checkpoints with the offline compatibility runner.
+func NewLiveSessions(db *mongo.Database) *Sessions { return &Sessions{db: db, live: true} }
+func (s *Sessions) collection() *mongo.Collection {
+	if s.live {
+		return s.db.Collection("bot_dialogs")
+	}
+	return s.db.Collection("go_scenario_sessions")
+}
 
 type Event struct {
 	BotID          string `json:"botId"`
@@ -32,6 +41,23 @@ type Event struct {
 	LoyaltyEnabled bool   `json:"loyaltyEnabled"`
 }
 
+type Answer struct {
+	Index   int
+	Correct bool
+}
+
+// Delivery is evaluated by the single ordered poller for this bot.
+// The checkpoint is committed after effects succeed, before acknowledging Telegram.
+type Delivery struct {
+	Step          Step
+	CompletedType string
+	From          ID
+	Back          bool
+	Button        *Button
+	Answers       []Answer
+	Started       time.Time
+	ReplyVisible  bool
+}
 type Outcome struct {
 	Duplicate bool  `json:"duplicate,omitempty"`
 	Step      *Step `json:"step,omitempty"`
@@ -120,6 +146,9 @@ type sessionKey struct {
 }
 
 type checkpoint struct {
+	Started                  time.Time
+	Answers                  []Answer
+	ReplyVisible             bool
 	ID                       sessionKey `bson:"_id"`
 	Version                  string
 	Updated                  time.Time
@@ -147,6 +176,7 @@ func (m *machine) restore(c checkpoint, version string) error {
 		}
 	}
 	m.current, m.history = c.Current, c.History
+	m.answers, m.started = c.Answers, c.Started
 	m.asking, m.finished, m.passed = c.Asking, c.Finished, c.Passed
 	m.question, m.correct = c.Question, c.Correct
 	return nil
@@ -154,7 +184,7 @@ func (m *machine) restore(c checkpoint, version string) error {
 
 func (m *machine) save(key sessionKey, version string, id int64) checkpoint {
 	const historyLimit = 256
-	c := checkpoint{ID: key, Version: version, Last: id, Updated: time.Now(), Current: m.current,
+	c := checkpoint{Started: m.started, Answers: m.answers, ID: key, Version: version, Last: id, Updated: time.Now(), Current: m.current,
 		History: m.history[max(0, len(m.history)-historyLimit):], Asking: m.asking, Finished: m.finished, Passed: m.passed,
 		Question: m.question, Correct: m.correct}
 	for id := range m.completed {
@@ -201,7 +231,7 @@ var ErrConflict = errors.New("concurrent update")
 // Identical requests racing across workers are acknowledged as duplicates.
 // A different concurrent event requires an ordered retry by the caller.
 func (s *Sessions) conflict(ctx context.Context, key sessionKey, id int64) (Outcome, error) {
-	err := s.db.Collection("go_scenario_sessions").FindOne(ctx, bson.M{"_id": key, "last": id}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+	err := s.collection().FindOne(ctx, bson.M{"_id": key, "last": id}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return Outcome{}, ErrConflict
 	}
@@ -212,6 +242,15 @@ func (s *Sessions) conflict(ctx context.Context, key sessionKey, id int64) (Outc
 }
 
 func (s *Sessions) Advance(ctx context.Context, event Event) (Outcome, error) {
+	return s.Process(ctx, event, "", nil)
+}
+
+func Version(state bson.M) (string, error) {
+	raw, err := json.Marshal(state)
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), err
+}
+
+func (s *Sessions) Process(ctx context.Context, event Event, expectedVersion string, deliver func(*Delivery) error) (Outcome, error) {
 	if event.BotID == "" || !event.Update.valid() ||
 		event.UserID <= 0 || event.UserID >= 1<<53 ||
 		event.ChatID == 0 || event.ChatID <= -(1<<53) || event.ChatID >= 1<<53 ||
@@ -222,8 +261,11 @@ func (s *Sessions) Advance(ctx context.Context, event Event) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	if expectedVersion != "" && expectedVersion != version {
+		return Outcome{}, ErrConflict
+	}
 	key := sessionKey{event.BotID, event.ChatID, event.UserID}
-	sessions := s.db.Collection("go_scenario_sessions")
+	sessions := s.collection()
 	var previous checkpoint
 	err = sessions.FindOne(ctx, bson.M{"_id": key}).Decode(&previous)
 	exists := err == nil
@@ -243,11 +285,19 @@ func (s *Sessions) Advance(ctx context.Context, event Event) (Outcome, error) {
 			return Outcome{}, err
 		}
 	}
+	from := m.current
 	step, err := m.advance(event.Update)
 	if err != nil {
 		return Outcome{}, err
 	}
 	next := m.save(key, version, *event.UpdateID)
+	if deliver != nil {
+		d := Delivery{Step: step, CompletedType: m.completedType, From: from, Back: len(m.history) > 0, Button: m.clicked, Answers: m.answers, Started: m.started, ReplyVisible: previous.ReplyVisible}
+		if err := deliver(&d); err != nil {
+			return Outcome{}, err
+		}
+		next.ReplyVisible = d.ReplyVisible
+	}
 	if exists {
 		result, err := sessions.ReplaceOne(ctx, bson.M{"_id": key, "last": previous.Last, "updated": previous.Updated}, next)
 		if err != nil {

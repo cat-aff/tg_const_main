@@ -41,6 +41,52 @@ jobs:
           GORACE: halt_on_error=1
         run: node --test backend/test/goRewards.test.js
 
+  standalone-go:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s --health-timeout 4s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-go/go.mod
+          cache-dependency-path: backend-go/go.sum
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Test the standalone API, Telegram transport and jobs
+        working-directory: backend-go
+        env:
+          API_DISPOSABLE_MONGO: '1'
+          ADMIN_DISPOSABLE_MONGO: '1'
+          APPROVER_DISPOSABLE_MONGO: '1'
+          METRICS_DISPOSABLE_MONGO: '1'
+          LOYALTY_DISPOSABLE_MONGO: '1'
+          GIVEAWAYS_DISPOSABLE_MONGO: '1'
+          GIVEAWAYS_TEST_VIDEO: '1'
+          STUDIO_DISPOSABLE_MONGO: '1'
+          SNAPSHOT_DISPOSABLE_MONGO: '1'
+          GORACE: halt_on_error=1
+        run: |
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -count=1 -race -cover ./...
+      - name: Check packaged Go service with outbound integrations disabled
+        run: |
+          docker compose -f docker-compose.yml -f backend-go/compose.yaml config --no-env-resolution --quiet
+          docker build -f backend-go/Dockerfile -t brandbot-go:ci .
+          docker run --detach --name brandbot-api-ci --network host \
+            -e HOST=127.0.0.1 -e MONGO_URI=mongodb://127.0.0.1:27017/brandbot_ci \
+            -e AUTH_SESSION_SECRET="$(openssl rand -hex 32)" brandbot-go:ci
+          trap 'docker rm --force brandbot-api-ci' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:3001/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/bots)" = 401
+
   frontend:
     runs-on: ubuntu-latest
     steps:

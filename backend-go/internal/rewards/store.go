@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/periods"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -16,8 +17,8 @@ import (
 
 type Store struct{ db *mongo.Database }
 
-// Mongoose owns the schema during the migration. Never start a second
-// allocator unless the shared database can enforce the same uniqueness.
+// Both the standalone API and the migration adapter require the same
+// uniqueness guarantees before issuing any rewards.
 func Open(ctx context.Context, db *mongo.Database) (*Store, error) {
 	for collection, key := range map[string]string{"promocodes": "allocationKey", "loyaltypromocodes": "allocationKey", "loyalties": "identityKey"} {
 		indexes, err := db.Collection(collection).Indexes().ListSpecifications(ctx)
@@ -121,7 +122,7 @@ func (s *Store) allocate(ctx context.Context, bot string, user int64, period str
 	// A retry repairs flags after an interrupted write. Historical databases
 	// may contain multiple loyalty records for a user.
 	userField, field := "loyaltyRewards.", "rewards."
-	if customID.MatchString(period) {
+	if periods.Custom.MatchString(period) {
 		userField, field = "customLoyaltyRewards.", "customRewards."
 	}
 	filter := bson.M{"botId": bot, "userId": user}
@@ -171,7 +172,7 @@ func (s *Store) complete(ctx context.Context, req Check, due []string) (map[stri
 	done := map[string]bool{}
 	for _, row := range rows {
 		id := row.Period
-		if customID.MatchString(id) {
+		if periods.Custom.MatchString(id) {
 			done[id] = flags.Custom[id] && req.User.Custom[id]
 		} else {
 			done[id] = flags.BuiltIn[id] && req.User.BuiltIn[id]

@@ -6,8 +6,9 @@ const { pipeline } = require('node:stream/promises');
 const { createGzip } = require('node:zlib');
 
 const SOURCE_DB = 'tg_const_main';
+const excludedCollections = ['admin_sessions', 'sessions', 'go_scenario_sessions', 'bot_dialogs', 'integrationSettings'];
 const TELEGRAM_TOKEN = /\d{5,20}:[A-Za-z0-9_-]{20,100}/g;
-const SECRET_FIELD = /^(?:bot.?token|telegram.?token|token|access.?token|refresh.?token|password(?:.?hash)?|secret|client.?secret|session.?secret|api.?key|webhook.?secret)$/i;
+const SECRET_FIELD = /^(?:bot.?token|telegram.?token|token|access.?token|refresh.?token|password(?:.?hash)?|secret|client.?secret|session.?secret|api.?key|webhook.?secret|encrypted.?key|bearer(?:.?token)?|authorization|csrf.?token)$/i;
 
 function tokenReplacer(bots) {
   const aliases = new Map();
@@ -49,7 +50,7 @@ async function* exportRecords(db, ejson) {
   const collections = await db.listCollections({}, { nameOnly: true }).toArray();
   const bySize = new Map();
   for (const { name, type } of collections) {
-    if (type === 'collection' && name !== 'admin_sessions' && !name.startsWith('system.')) {
+    if (type === 'collection' && !excludedCollections.includes(name) && !name.startsWith('system.')) {
       bySize.set(name, await db.collection(name).estimatedDocumentCount({ maxTimeMS: 15000 }));
     }
   }
@@ -94,4 +95,4 @@ if (require.main === module || process.argv[1] === '-') main().catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { cleanDocument, tokenReplacer };
+module.exports = { cleanDocument, tokenReplacer, excludedCollections };

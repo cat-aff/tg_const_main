@@ -1,0 +1,10 @@
+# Use together with the existing docker-compose.yml. Replaces the backend
+# in the same service slot. Never run two pollers on the same tokens.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend-go/Dockerfile
+    environment:
+      BRANDBOT_TELEGRAM: ${BRANDBOT_TELEGRAM:-disabled}
+      BRANDBOT_APPROVER: ${BRANDBOT_APPROVER:-disabled}
