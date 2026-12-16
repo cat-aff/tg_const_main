@@ -16,6 +16,7 @@ import (
 
 	"brandbot/internal/botcopy"
 	"brandbot/internal/keyboard"
+	"brandbot/internal/promo"
 	"brandbot/internal/rewards"
 	"brandbot/internal/scenario"
 	"brandbot/internal/telegram"
@@ -27,17 +28,19 @@ import (
 
 type doc = bson.M
 type Manager struct {
-	ctx       context.Context
-	db        *mongo.Database
-	tg        *telegram.Gateway
-	store     *rewards.Store
-	Loyalty   func(context.Context, string, int64) (string, error)
-	Sweep     func(context.Context, string)
-	mu        sync.Mutex
-	lifecycle sync.Map // bot ID -> *sync.Mutex, independent of health reads
-	bots      map[string]*worker
+	PromoReview promo.Review
+	ctx         context.Context
+	db          *mongo.Database
+	tg          *telegram.Gateway
+	store       *rewards.Store
+	Loyalty     func(context.Context, string, int64) (string, error)
+	Sweep       func(context.Context, string)
+	mu          sync.Mutex
+	lifecycle   sync.Map // bot ID -> *sync.Mutex, independent of health reads
+	bots        map[string]*worker
 }
 type worker struct {
+	promos *promo.Client
 	*Manager
 	sessions           *scenario.Sessions
 	id, token, version string
@@ -54,6 +57,8 @@ type worker struct {
 	failedAt           atomic.Int64
 }
 type block struct {
+	DailyPromo  bool
+	PromoChatID string
 	keyboard.Block
 	Type, Command, Title, Name, Description                                                                   string
 	Text, Message, Success, Failure, SuccessMessage, FailureMessage, FinalSuccessMessage, FinalFailureMessage string
@@ -194,6 +199,19 @@ func (m *Manager) start(ctx context.Context, id string) error {
 	w := &worker{Manager: m, sessions: scenario.NewLiveSessions(m.db), id: id, token: bot.Token, done: make(chan struct{})}
 	if err := w.compile(bot.State); err != nil {
 		return err
+	}
+	if m.PromoReview != nil {
+		var chat, block string
+		for key, b := range w.blocks {
+			if b.Type == "message" && b.DailyPromo && b.PromoChatID != "" {
+				if chat != "" {
+					chat, block = "", ""
+					break
+				}
+				chat, block = b.PromoChatID, key
+			}
+		}
+		w.promos = promo.NewBound(id, m.PromoReview, chat, block)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -360,6 +378,19 @@ func (w *worker) poll(ctx context.Context) {
 			continue
 		}
 		// Do not schedule work until Telegram accepts this poller.
+		if timeout == 0 && w.promos != nil {
+			found := false
+			for id, b := range w.blocks {
+				if w.promos.Matches(id, b.Type, b.DailyPromo) {
+					found = true
+					break
+				}
+			}
+			loop, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() { defer close(done); w.promos.Run(loop, found) }()
+			defer func() { cancel(); <-done }()
+		}
 		if timeout == 0 && w.Sweep != nil {
 			loop, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})

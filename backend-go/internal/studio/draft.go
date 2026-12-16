@@ -266,6 +266,12 @@ func (p *parser) block(src doc) doc {
 	for _, k := range []string{"text", "answer", "success", "failure"} {
 		out[k] = p.text(src, k, 8192)
 	}
+	if typ == "message" && src["dailyPromo"] == true {
+		out["dailyPromo"] = true
+		if chat := p.text(src, "promoChatId", 20); chat != "" {
+			out["promoChatId"] = chat
+		}
+	}
 	for _, k := range []string{"directEntry", "returnToStart", "textFormatted", "successFormatted", "failureFormatted"} {
 		out[k] = src[k] == true
 	}

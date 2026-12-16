@@ -24,6 +24,8 @@ const UserSchema = new mongoose.Schema({
   firstSubscribedAt: Date,
   lastSubscribedAt: Date,
   isSubscribed: Boolean,
+  promoOptOut: Boolean,
+  notificationsDisabled: Boolean,
   subscriptionHistory: [
     {
       subscribedAt: Date,

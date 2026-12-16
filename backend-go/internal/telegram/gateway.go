@@ -199,6 +199,10 @@ func (g *Gateway) sendOnce(ctx context.Context, token string, chat int64, op Ope
 	files := map[string]string{}
 	if len(op.Media) == 1 {
 		item := op.Media[0]
+		if item.fileID != "" {
+			fields[item.Type] = item.fileID
+			return g.Call(ctx, token, "send"+strings.TrimPrefix(op.Method, "replyWith"), fields, nil)
+		}
 		files[item.Type] = item.Filename
 		return g.Upload(ctx, token, "send"+strings.TrimPrefix(op.Method, "replyWith"), fields, files)
 	}

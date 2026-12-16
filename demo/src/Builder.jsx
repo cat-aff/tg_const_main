@@ -43,7 +43,15 @@ function BlockInspector({ block, blocks, bot, update, archive, remove, notify, c
     {!block ? <Empty title={t("Оберіть блок")} description={t("Натисніть блок на полотні, щоб редагувати його.")} /> : <div className="inspector-body">
       <InspectorSection title="Вміст блоку" tone="content">
         <Field label={t("Назва блоку")}><input value={block.title} onChange={e => update({ title: e.target.value })} /></Field>
-        <MessageField label={t('Повідомлення')} rows={4} value={block.text} formatted={block.textFormatted}
+        {block.type === 'message' && <label className="checkbox"><input type="checkbox" checked={!!block.dailyPromo}
+          onChange={event => update({ dailyPromo: event.target.checked })} /> {t('Промокод дня з ApproverBot')}</label>}
+        {block.type === 'message' && block.dailyPromo && <Field label={t('ID проєкту ApproverBot')}
+          help={t('Для нового підключення вкажіть chat_id та опублікуйте один блок на бота.')}>
+          <input value={block.promoChatId || ''} maxLength={20} pattern="-?[1-9][0-9]{0,18}"
+            onChange={event => update({ promoChatId: event.target.value.trim() })} />
+          <small>Bot ID · {bot.id}<br />Block ID · {block.id}</small>
+        </Field>}
+        <MessageField label={block.dailyPromo ? t('Повідомлення без активного промокоду') : t('Повідомлення')} rows={4} value={block.text} formatted={block.textFormatted}
           help={t('Посилання у тексті має формат [назва](https://example.com).')}
           onChange={(text, textFormatted) => update({ text, textFormatted })} />
         <MediaField value={attachments(block)} onChange={assets => update({ assets })} notify={notify} />

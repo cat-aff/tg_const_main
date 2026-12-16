@@ -71,6 +71,10 @@ func routes(ctx context.Context, db *mongo.Database, store *rewards.Store, c con
 	runtime.Sweep = jobs.Signal
 	queue := work.New(db)
 	messages := crm.Register(mux, db, gateway)
+	if c.approver {
+		runtime.PromoReview = messages.ReviewPromo
+		messages.PromoEnabled = true
+	}
 	monitor := operations.Register(mux, db, c.uploads, runtime.Snapshot)
 	bots.Register(mux, db, runtime, c.backups)
 	media.RegisterWithQueue(mux, c.uploads, queue)

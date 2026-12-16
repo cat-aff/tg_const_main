@@ -176,6 +176,9 @@ function telegramMarkup(keyboard, inlineKeyboard, preferences = {}, removeReply 
 
 function availableFiles(files, uploadsDir) {
   return (files || []).flatMap(file => {
+    if (file?.telegramId && /^[a-zA-Z0-9_-]+$/.test(file.telegramId) && ['photo', 'animation', 'video'].includes(file.kind)) {
+      return [{ telegramId: file.telegramId, kind: file.kind }];
+    }
     const filename = file?.filename;
     if (typeof filename !== 'string' || filename !== basename(filename) || /[\\/]/.test(filename) ||
         filename === '.' || filename === '..') return [];
@@ -186,7 +189,8 @@ function availableFiles(files, uploadsDir) {
 }
 
 function availableMedia(files, uploadsDir) {
-  return availableFiles(files, uploadsDir).map(({ filename, mimetype, path }) => {
+  return availableFiles(files, uploadsDir).map(({ filename, mimetype, path, telegramId, kind: native }) => {
+    if (telegramId) return { type: native, media: telegramId };
     const kind = mimetype?.split('/', 1)[0];
     const type = { image: 'photo', video: 'video', audio: 'audio' }[kind] || 'document';
     return { type, media: { source: path, filename } };
@@ -221,7 +225,7 @@ async function sendTelegramMessage(ctx, html, files, {
 
   if (reply && primary !== reply) await replyText('', reply);
 
-  const mediaMethods = { photo: 'replyWithPhoto', video: 'replyWithVideo', audio: 'replyWithAudio', document: 'replyWithDocument' };
+  const mediaMethods = { photo: 'replyWithPhoto', video: 'replyWithVideo', animation: 'replyWithAnimation', audio: 'replyWithAudio', document: 'replyWithDocument' };
   const sendOne = (item, options) => send(() => ctx[mediaMethods[item.type]](item.media, options), 15000);
   const caption = html.replace(/<[^>]*>/g, '').replace(/&(?:amp|lt|gt|quot);/g, 'x');
   const captioned = media.length === 1 && caption.length <= 1024;

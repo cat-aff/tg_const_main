@@ -163,6 +163,8 @@ function draftBlock(value) {
     .filter(([, value]) => value !== undefined));
   return {
     id, type: source.type, title: text(source.title, 256), text: text(source.text), textFormatted: source.textFormatted === true,
+    ...(source.type === 'message' && source.dailyPromo === true && { dailyPromo: true,
+      ...(source.promoChatId && { promoChatId: text(source.promoChatId, 20) }) }),
     command: text(source.command, 64), description: text(source.description, 256), directEntry: source.directEntry === true,
     x: coordinate(source.x), y: coordinate(source.y), buttons, assets: array(source.assets ?? []).map(draftAsset),
     questions: array(source.questions).map(draftQuestion), answer: text(source.answer),

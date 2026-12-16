@@ -107,6 +107,9 @@ func (s *Service) audience(ctx context.Context, bot string, c compose) ([]int64,
 	default:
 		return nil, errInvalid
 	}
+	return s.recipients(ctx, filter)
+}
+func (s *Service) recipients(ctx context.Context, filter doc) ([]int64, error) {
 	cursor, err := s.db.Collection("users").Find(ctx, filter, options.Find().SetProjection(project("userId")).SetLimit(maxAudience+1).SetBatchSize(1024))
 	if err != nil {
 		return nil, err
@@ -200,7 +203,7 @@ func (s *Service) preview(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Service) campaigns(w http.ResponseWriter, r *http.Request) {
 	bot := r.PathValue("botId")
-	const fields = "_id created scheduledAt status segment value text total sent failed uncertain skipped position expires"
+	const fields = "_id created scheduledAt status segment value text promo total sent failed uncertain skipped position expires"
 	rows := []doc{}
 	// A long-running campaign must remain visible and cancellable even
 	// when newer campaigns have filled the history page.
@@ -235,7 +238,7 @@ func (s *Service) confirm(w http.ResponseWriter, r *http.Request) {
 	at := now()
 	actor := adminauth.ActorID(r)
 	filter := doc{"_id": id, "botId": r.PathValue("botId"), "expires": doc{"$gt": at}, "total": in.Total, "$or": bson.A{
-		doc{"status": "preview", "author": actor}, doc{"status": "draft", "author": "approver"}}}
+		doc{"status": "preview", "author": actor}, doc{"status": "draft", "author": "approver", "$or": bson.A{doc{"promo": doc{"$exists": false}}, doc{"promoUntil": doc{"$gt": at}}}}}}
 	var job struct {
 		ScheduledAt *time.Time `bson:"scheduledAt"`
 	}

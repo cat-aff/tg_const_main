@@ -231,4 +231,4 @@ function createApproverReferrals({ endpoint = process.env.APPROVER_MCP_URL || de
   };
 }
 
-module.exports = { createApproverReferrals, readChannels };
+module.exports = { createApproverReferrals, readChannels, requestApprover };

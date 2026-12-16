@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"brandbot/internal/promo"
 	"brandbot/internal/telegram"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -16,6 +17,9 @@ const pace = 100 * time.Millisecond
 const lease = 45 * time.Second
 
 type task struct {
+	Promo                  *promo.Content
+	PromoUntil             time.Time     `bson:"promoUntil"`
+	PromoAudience          string        `bson:"promoAudience"`
 	ID                     bson.ObjectID `bson:"_id"`
 	Bot                    string        `bson:"botId"`
 	Fingerprint            string
@@ -51,7 +55,7 @@ func due() doc {
 }
 
 func (s *Service) step(ctx context.Context) (time.Duration, error) {
-	fields := project("_id botId fingerprint text position total retry approvedBy")
+	fields := project("_id botId fingerprint text position total retry approvedBy promo promoUntil promoAudience")
 	fields["target"] = doc{"$arrayElemAt": bson.A{"$targets", "$position"}}
 	opts := options.FindOne().SetProjection(fields).SetSort(bson.D{{Key: "due", Value: 1}})
 	var job task
@@ -96,6 +100,12 @@ func (s *Service) step(ctx context.Context) (time.Duration, error) {
 	}
 	target := eligible(job.Bot)
 	target["userId"] = job.Target
+	if job.Promo != nil {
+		if !s.promoReady(job) {
+			return 0, s.pausePromo(ctx, filter, job)
+		}
+		target["promoOptOut"] = doc{"$ne": true}
+	}
 	err = s.db.Collection("users").FindOne(ctx, target, options.FindOne().SetProjection(doc{"_id": 1})).Err()
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		_, err = s.jobs.UpdateOne(ctx, filter, doc{"$inc": doc{"skipped": 1, "position": 1}, "$set": doc{"retry": 0, "due": now()}})
@@ -109,12 +119,16 @@ func (s *Service) step(ctx context.Context) (time.Duration, error) {
 	// after acceptance the next worker skips this recipient after lease expiry.
 	claim := bson.NewObjectID()
 	update := doc{"$inc": doc{"position": 1, "uncertain": 1}, "$set": doc{"status": "running", "claim": claim, "due": now().Add(lease)}}
+	if job.Promo != nil {
+		filter["promoUntil"] = doc{"$gt": now()}
+	}
 	res, err := s.jobs.UpdateOne(ctx, filter, update)
 	if err != nil || res.MatchedCount == 0 {
 		return 0, err
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	delivery := s.tg.Call(sendCtx, b.Token, "sendMessage", map[string]any{"chat_id": job.Target, "text": job.Text, "link_preview_options": doc{"is_disabled": true}}, nil)
+	method, fields := job.payload()
+	delivery := s.tg.Call(sendCtx, b.Token, method, fields, nil)
 	cancel()
 	ack, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
@@ -129,6 +143,9 @@ func (s *Service) finish(ctx context.Context, filter doc, status string) error {
 func (s *Service) record(ctx context.Context, job task, claim bson.ObjectID, delivery error) (time.Duration, error) {
 	filter := doc{"_id": job.ID, "claim": claim}
 	delay := pace
+	if cfg := s.promoConfigs[job.Bot]; job.Promo != nil && cfg.Rate > 0 {
+		delay = max(pace, time.Second/time.Duration(cfg.Rate))
+	}
 	inc := doc{"uncertain": -1}
 	set := doc{"retry": 0}
 	var failure *telegram.Failure

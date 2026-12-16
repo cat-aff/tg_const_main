@@ -22,6 +22,7 @@ type PlanRequest struct {
 }
 
 type Media struct {
+	fileID   string
 	Filename string `json:"filename"`
 	Type     string `json:"type"`
 }
@@ -48,6 +49,20 @@ type PlanResult struct {
 // Plan returns ordered Telegraf calls. On Telegram error 400 from a media call,
 // stop processing Operations and send Fallback once. Propagate other errors.
 func Plan(request PlanRequest) PlanResult {
+	return plan(request, availableMedia(request.Files))
+}
+
+// PlanFileID keeps Telegram handles separate from local upload filenames.
+func PlanFileID(request PlanRequest, kind, id string) PlanResult {
+	if (kind != "photo" && kind != "video" && kind != "animation") || !telegramHandle.MatchString(id) {
+		return Plan(request)
+	}
+	return plan(request, []Media{{Type: kind, fileID: id}})
+}
+
+var telegramHandle = regexp.MustCompile("^[a-zA-Z0-9_-]{1,512}$")
+
+func plan(request PlanRequest, media []Media) PlanResult {
 	reply, inline, force := request.markups()
 	primary := inline
 	if primary == nil {
@@ -62,7 +77,6 @@ func Plan(request PlanRequest) PlanResult {
 		result.Operations = textOperations("", reply)
 	}
 
-	media := availableMedia(request.Files)
 	captioned := len(media) == 1 && captionFits(request.HTML)
 	if captioned {
 		options := SendOptions{ParseMode: "HTML", Caption: request.HTML, ReplyMarkup: primary}
@@ -186,7 +200,8 @@ func (m Media) group() string {
 }
 
 var mediaMethods = map[string]string{
-	"photo": "replyWithPhoto", "video": "replyWithVideo", "audio": "replyWithAudio", "document": "replyWithDocument",
+	"animation": "replyWithAnimation",
+	"photo":     "replyWithPhoto", "video": "replyWithVideo", "audio": "replyWithAudio", "document": "replyWithDocument",
 }
 
 func mediaOperation(media []Media, options SendOptions) Operation {

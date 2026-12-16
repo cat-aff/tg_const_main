@@ -9,6 +9,7 @@ import './Crm.css';
 const segments = ['user', 'tag', 'source', 'winners', 'all'];
 const ongoing = job => job.status === 'queued' || job.status === 'running';
 const audience = (job, giveaways) => {
+  if (job.segment === 'promo') return job.value;
   const value = job.segment === 'winners' ? giveaways.find(item => item._id === job.value)?.name || job.value : job.value;
   return [copy(job.segment), value].filter(Boolean).join(' · ');
 };
@@ -131,6 +132,8 @@ function Review({ job, bot, giveaways, confirm, close, busy, error }) {
         <div><dt>{copy('schedule')}</dt><dd>{job.scheduledAt ? timestamp(job.scheduledAt) : copy('now')}</dd></div>
       </dl>
       <p className="crm-message">{job.text}</p>
+      {job.promo?.media_id && <p>{job.promo.media_kind} · <code>{job.promo.media_id}</code></p>}
+      {job.promo?.buttons?.map(({ label, url }, index) => <p key={index}>{label} · {url}</p>)}
       <label className="crm-check"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />{copy('check')}</label>
       {error && <p role="alert">{error}</p>}
     </div>

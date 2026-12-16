@@ -3,6 +3,7 @@ package crm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"brandbot/internal/adminauth"
+	"brandbot/internal/promo"
 	"brandbot/internal/telegram"
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,10 +21,12 @@ import (
 
 type doc = bson.M
 type Service struct {
-	db     *mongo.Database
-	tg     *telegram.Gateway
-	jobs   *mongo.Collection
-	secret string
+	PromoEnabled bool
+	promoConfigs map[string]promo.Config
+	db           *mongo.Database
+	tg           *telegram.Gateway
+	jobs         *mongo.Collection
+	secret       string
 }
 
 const prefix = "/api/studio/crm/{botId}"
@@ -30,6 +34,9 @@ const HookPath = "/api/integrations/approver/winner-drafts"
 
 func Register(mux *http.ServeMux, db *mongo.Database, tg *telegram.Gateway) *Service {
 	s := &Service{db: db, tg: tg, jobs: db.Collection("message_campaigns"), secret: os.Getenv("BRANDBOT_APPROVER_WEBHOOK_SECRET")}
+	if json.Unmarshal([]byte(os.Getenv("PROMO_BOTS")), &s.promoConfigs) != nil {
+		s.promoConfigs = nil
+	}
 	mux.HandleFunc("GET "+prefix+"/users", s.list)
 	mux.HandleFunc("GET "+prefix+"/users/{userId}", s.profile)
 	mux.HandleFunc("PATCH "+prefix+"/users/{userId}", s.edit)

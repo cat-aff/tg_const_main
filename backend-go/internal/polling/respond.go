@@ -52,10 +52,12 @@ func (w *worker) navigation(b *block, opts keyboard.Options) (keyboard.Result, e
 }
 func (w *worker) respond(ctx context.Context, e scenario.Event, d *scenario.Delivery) error {
 	step := d.Step
+	var promoKind, promoID string
 	b := w.blocks[step.BlockID]
 	send := func(html string, files []telegram.File, layout keyboard.Result, manage bool) error {
 		remove := manage && d.ReplyVisible && len(layout.Keyboard) == 0
-		plan := telegram.Plan(telegram.PlanRequest{Result: layout, HTML: html, Files: files, RemoveReply: remove})
+		req := telegram.PlanRequest{Result: layout, HTML: html, Files: files, RemoveReply: remove}
+		plan := telegram.PlanFileID(req, promoKind, promoID)
 		if err := w.tg.Send(ctx, w.token, e.ChatID, plan); err != nil {
 			return err
 		}
@@ -169,6 +171,20 @@ func (w *worker) respond(ctx context.Context, e scenario.Event, d *scenario.Deli
 	layout, err := w.navigation(b, opts)
 	if err != nil {
 		return err
+	}
+	if step.Kind == "block" && e.UserID == e.ChatID && w.promos.Matches(string(b.ID), b.Type, b.DailyPromo) {
+		page := w.promos.Page(e.UserID, func() bool {
+			return w.db.Collection("users").FindOne(ctx, doc{"botId": w.id, "userId": e.UserID, "isSubscribed": true}, options.FindOne().SetProjection(doc{"_id": 1})).Err() == nil
+		})
+		if page != nil {
+			html = telegram.EscapeHTML(page.Page)
+			promoKind, promoID = page.MediaKind, page.MediaID
+			links := [][]keyboard.Payload{}
+			for _, b := range page.Buttons {
+				links = append(links, []keyboard.Payload{{"text": b.Label, "url": b.URL}})
+			}
+			layout.InlineKeyboard = append(links, layout.InlineKeyboard...)
+		}
 	}
 	return send(html, files, layout, w.studio)
 }

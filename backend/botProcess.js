@@ -83,7 +83,7 @@ async function sendMediaMessage(ctx, message, mediaFiles, keyboard = [], inlineK
     uploadsDir: path.join(__dirname, 'uploads'), send: sendWithTimeout,
   };
   try {
-    const deliver = goTelegram?.send || sendTelegramMessage;
+    const deliver = mediaFiles?.some(f => f?.telegramId) ? sendTelegramMessage : goTelegram?.send || sendTelegramMessage;
     await deliver(ctx, html, mediaFiles, transport);
     return true;
   } catch (error) {
@@ -402,7 +402,7 @@ async function checkChannelSubscription(userId, channelId) {
   return subscribed;
 }
 
-function setupBotHandlers(bot, blocks, connections, studio) {
+function setupBotHandlers(bot, blocks, connections, studio, promos) {
   console.log('=== [BOOT] setupBotHandlers вызван ===');
   // Создаем карту диалогов для быстрого доступа
   const dialogMap = new Map();
@@ -410,6 +410,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
   blocks.forEach(block => {
     const studioBlock = studio?.block(block.id);
     const blockData = {
+      id: block.id,
       message: block.message,
       buttons: block.buttons || [],
       mediaFiles: block.mediaFiles || [],
@@ -748,6 +749,15 @@ function setupBotHandlers(bot, blocks, connections, studio) {
     return (assets || []).map(asset => ({ filename: asset.filename, mimetype: asset.type }));
   }
 
+  async function sendLegacyBlock(ctx, block, keyboard, inlineKeyboard) {
+    const page = !studio && promos?.matches(block) && ctx.chat?.id === ctx.from.id
+      ? await promos.page(ctx.from.id) : null;
+    if (!page) return sendMediaMessage(ctx, block.message, block.mediaFiles, keyboard, inlineKeyboard);
+    const media = page.media_id ? [{ telegramId: page.media_id, kind: page.media_kind }] : block.mediaFiles;
+    const links = page.buttons.map(button => [{ text: button.label, url: button.url }]);
+    return sendMediaMessage(ctx, '', media, keyboard, [...links, ...inlineKeyboard], { html: escapeTelegramHtml(page.page) });
+  }
+
   async function sendStudioBlock(ctx, id, { questionIndex, html, onComplete, succeeded, loyaltyInfo } = {}) {
     const block = studio.block(id);
     const userId = ctx.from.id;
@@ -763,8 +773,12 @@ function setupBotHandlers(bot, blocks, connections, studio) {
     const chatId = ctx.chat?.id ?? userId;
     const keepReply = Boolean(loyaltyInfo && activeReplyKeyboards.has(chatId));
     const { keyboard, inlineKeyboard, replyOptions } = loyaltyInfo ? loyaltyNavigation(navigation, keepReply) : navigation;
-    const messageHtml = customHtml ?? rendered;
-    const delivered = await sendMediaMessage(ctx, '', html || loyaltyInfo ? [] : studioFiles(question?.assets ?? block.assets),
+    const promo = promos?.matches(block) && customHtml == null && chatId === userId ? await promos.page(userId) : null;
+    const messageHtml = promo ? escapeTelegramHtml(promo.page) : customHtml ?? rendered;
+    if (promo) inlineKeyboard.unshift(...promo.buttons.map(button => [{ text: button.label, url: button.url }]));
+    const media = promo ? (promo.media_id ? [{ telegramId: promo.media_id, kind: promo.media_kind }] : [])
+      : html || loyaltyInfo ? [] : studioFiles(question?.assets ?? block.assets);
+    const delivered = await sendMediaMessage(ctx, '', media,
       keyboard, inlineKeyboard, { html: messageHtml, replyOptions, removeReply: !loyaltyInfo && !keyboard.length && activeReplyKeyboards.has(chatId) });
     if (delivered && !keepReply) {
       activeReplyKeyboards.delete(chatId);
@@ -1006,7 +1020,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
       });
       
       const { keyboard, inlineKeyboard } = await createKeyboardWithLoyalty(targetBlock.buttons, userId, targetBlockId);
-      await sendMediaMessage(ctx, targetBlock.message, targetBlock.mediaFiles, keyboard, inlineKeyboard);
+      await sendLegacyBlock(ctx, targetBlock, keyboard, inlineKeyboard);
     } else {
       await ctx.reply('Бот не настроен');
     }
@@ -1094,7 +1108,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
         
         userCurrentBlock.set(userId, block.id);
         const { keyboard, inlineKeyboard } = await createKeyboardWithLoyalty(block.buttons, userId, block.id);
-        await sendMediaMessage(ctx, block.message, block.mediaFiles, keyboard, inlineKeyboard);
+        await sendLegacyBlock(ctx, block, keyboard, inlineKeyboard);
       }));
     }
   });
@@ -1202,7 +1216,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
             });
             
             const { keyboard, inlineKeyboard } = await createKeyboardWithLoyalty(previousBlock.buttons, userId, previousBlockId);
-            await sendMediaMessage(ctx, previousBlock.message, previousBlock.mediaFiles, keyboard, inlineKeyboard);
+            await sendLegacyBlock(ctx, previousBlock, keyboard, inlineKeyboard);
           }
         } else {
           // Если нет истории, возвращаемся к началу
@@ -1582,7 +1596,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
             });
             
             const { keyboard, inlineKeyboard } = await createKeyboardWithBack(prevBlock.buttons, userId, previousBlockId);
-            await sendMediaMessage(ctx, prevBlock.message, prevBlock.mediaFiles, keyboard, inlineKeyboard);
+            await sendLegacyBlock(ctx, prevBlock, keyboard, inlineKeyboard);
             console.log(`✅ Navigated back to block ${previousBlockId}`);
             return;
           } else {
@@ -1740,7 +1754,7 @@ function setupBotHandlers(bot, blocks, connections, studio) {
       } else {
         // Отправляем следующий блок (только для не-квизов)
         const { keyboard, inlineKeyboard } = await createKeyboardWithBack(nextBlock.buttons, userId, nextBlockId);
-              await sendMediaMessage(ctx, nextBlock.message, nextBlock.mediaFiles, keyboard, inlineKeyboard);
+              await sendLegacyBlock(ctx, nextBlock, keyboard, inlineKeyboard);
       }
       
       console.log(`✅ Successfully navigated to block ${nextBlockId}`);
@@ -1912,7 +1926,10 @@ async function startBot() {
     ]);
     studio = createStudioRuntime(state.studio, keyboardRules, messageParts);
   }
-  setupBotHandlers(bot, state.blocks, state.connections, studio);
+  const promos = require('./dailyPromo').configurePromos({
+    botId, bot, User, db: mongoose.connection.db, blocks: state.studio?.blocks?.length ? state.studio.blocks : state.blocks,
+  });
+  setupBotHandlers(bot, state.blocks, state.connections, studio, promos);
 
   // Обновляем меню команд Telegram
   await updateBotCommands(bot, state.blocks);
@@ -1975,6 +1992,7 @@ async function startBot() {
   // так как bot.launch() может не завершиться синхронно
   console.log('=== [BOOT] Запускаем автоматическую проверку программы лояльности ===');
   startLoyaltyChecker();
+  promos?.start();
   
   // Report successful Telegram polling to the supervisor.
   const callApi = bot.telegram.callApi.bind(bot.telegram);
