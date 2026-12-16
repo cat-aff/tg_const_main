@@ -3,6 +3,7 @@ package vouchers
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -110,7 +111,7 @@ func (s service) release(ctx context.Context, bot string) ([]doc, int, error) {
 			item := doc{"userId": d.user, "period": d.period, "removedPromoCode": row["code"], "removedAt": row["activatedAt"]}
 			// Never deactivate a voucher that was reassigned since the scan.
 			filter := doc{"_id": row["_id"], "botId": bot, "period": d.period, "activated": true, "activatedBy": d.user, "activatedAt": row["activatedAt"], "allocationKey": row["allocationKey"]}
-			result, err := c.UpdateOne(ctx, filter, doc{"$set": doc{"activated": false, "activatedBy": nil, "activatedAt": nil}, "$unset": doc{"allocationKey": 1}})
+			result, err := c.UpdateOne(ctx, filter, doc{"$set": doc{"activated": false, "activatedBy": nil, "activatedAt": nil}, "$unset": doc{"allocationKey": 1}, "$push": doc{"voucherHistory": doc{"operation": "released", "at": time.Now(), "usedBy": d.user, "usedAt": row["activatedAt"]}}})
 			if err != nil || result.ModifiedCount != 1 {
 				item["status"], item["error"] = "error", "Запись изменилась или недоступна."
 			} else {

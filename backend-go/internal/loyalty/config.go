@@ -30,6 +30,7 @@ type Service struct {
 	scheduler *rewards.Scheduler
 	auto      sync.Map
 	manual    sync.WaitGroup
+	external  bool
 }
 
 func Register(ctx context.Context, mux *http.ServeMux, db *mongo.Database, tg *telegram.Gateway, store *rewards.Store) *Service {

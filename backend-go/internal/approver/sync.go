@@ -31,10 +31,13 @@ func (s *Service) Run(ctx context.Context) {
 			cancel()
 		}
 		// With no key, wait for a settings change without contacting the provider.
-		var next <-chan time.Time
-		if err != nil || c != nil {
-			next = time.After(max(time.Second, refresh-time.Since(started)))
+		// Settings may be saved by another process. Re-read MongoDB even
+		// without an in-process wake signal. No MCP calls without a key.
+		delay := max(time.Second, refresh-time.Since(started))
+		if c == nil {
+			delay = 30 * time.Second
 		}
+		next := time.After(delay)
 		select {
 		case <-ctx.Done():
 			return

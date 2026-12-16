@@ -20,6 +20,7 @@ var visual = regexp.MustCompile("(?i)^[a-z0-9][a-z0-9_.-]{0,250}[.](avif|gif|jpe
 var errQueueFull = errors.New("preview queue is full")
 
 type previewer struct {
+	enqueue        func(context.Context, string) error
 	dir            string
 	diskWarning    sync.Once
 	render         func(string) ([]byte, error)

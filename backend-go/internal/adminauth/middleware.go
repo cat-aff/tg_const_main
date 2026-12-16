@@ -85,6 +85,12 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The ApproverBot webhook authenticates the raw payload with its
+		// own timestamped HMAC. No browser credentials are accepted here.
+		if r.Method == "POST" && path == "/api/integrations/approver/winner-drafts" {
+			next.ServeHTTP(w, r)
+			return
+		}
 		actor, err := s.authenticate(r)
 		if err != nil {
 			authError(w, err)

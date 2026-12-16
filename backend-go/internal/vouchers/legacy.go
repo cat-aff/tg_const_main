@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"strings"
-	"time"
 
 	"brandbot/internal/periods"
 	"brandbot/internal/web"
@@ -51,10 +50,10 @@ func (s service) quiz(r *http.Request) (any, error) {
 		reserved := protected(row)
 		if row["activated"] == true {
 			used++
-		} else if !reserved {
+		} else if !reserved && !expired(row, true) {
 			available++
 		}
-		out := doc{"code": row["code"], "user": web.String(row["activatedBy"]), "activated": row["activated"] == true, "protected": reserved, "activatedBy": row["activatedBy"]}
+		out := doc{"code": row["code"], "user": web.String(row["activatedBy"]), "activated": row["activated"] == true, "protected": reserved, "expired": expired(row, true), "expiresAt": row["expiresAt"], "activatedBy": row["activatedBy"]}
 		if at, ok := row["activatedAt"]; ok {
 			out["activatedAt"] = at
 		}
@@ -74,18 +73,21 @@ func (s service) loyalty(r *http.Request) (any, error) {
 	if periods.BuiltIn[period] == nil {
 		return nil, failure{400, "Неверный период лояльности"}
 	}
-	fields := doc{"_id": 0, "code": 1, "activated": 1, "activatedBy": 1, "activatedAt": 1, "createdAt": 1}
+	fields := doc{"_id": 0, "code": 1, "activated": 1, "activatedBy": 1, "activatedAt": 1, "createdAt": 1, "expiresAt": 1}
 	rows, err := find(r.Context(), p.collection, p.filter, options.Find().SetProjection(fields).SetSort(doc{"createdAt": -1}))
 	if err != nil {
 		return nil, err
 	}
-	used := 0
+	used, stale := 0, 0
 	for _, row := range rows {
+		if expired(row, false) {
+			stale++
+		}
 		if row["activated"] == true {
 			used++
 		}
 	}
-	return doc{"success": true, "period": period, "stats": doc{"total": len(rows), "available": len(rows) - used, "used": used}, "promoCodes": rows}, nil
+	return doc{"success": true, "period": period, "stats": doc{"total": len(rows), "available": len(rows) - used - stale, "expired": stale, "used": used}, "promoCodes": rows}, nil
 }
 
 // Legacy quiz CSV skips the first non-empty line. Loyalty CSV historically
@@ -135,11 +137,11 @@ func (b batch) response(total int) doc {
 			"successRate": int(math.Round(100 * float64(b.saved) / float64(total)))}}
 }
 
-func (p pool) importLoyalty(ctx context.Context, codes []string) (batch, error) {
+func (p pool) importLoyalty(ctx context.Context, codes []string, a audit) (batch, error) {
 	b := batch{duplicates: []doc{}, skipped: []doc{}}
 	for _, code := range codes {
 		filter := merge(p.filter, doc{"code": code})
-		result, err := p.collection.UpdateOne(ctx, filter, doc{"$setOnInsert": doc{"activated": false, "createdAt": time.Now()}}, options.UpdateOne().SetUpsert(true))
+		result, err := p.collection.UpdateOne(ctx, filter, doc{"$setOnInsert": merge(a.fields(), doc{"activated": false})}, options.UpdateOne().SetUpsert(true))
 		if err != nil && !mongo.IsDuplicateKeyError(err) {
 			return b, err
 		}
@@ -151,16 +153,17 @@ func (p pool) importLoyalty(ctx context.Context, codes []string) (batch, error) 
 	}
 	return b, nil
 }
-func (p pool) importQuiz(ctx context.Context, codes []string) (batch, error) {
+func (p pool) importQuiz(ctx context.Context, codes []string, a audit) (batch, error) {
 	b := batch{duplicates: []doc{}, skipped: []doc{}}
-	if _, err := p.remove(ctx); err != nil {
+	// A replacement CSV must never extend the expiration of retained codes.
+	if _, err := p.collection.DeleteMany(ctx, merge(p.unused(), doc{"code": doc{"$nin": codes}})); err != nil {
 		return b, err
 	}
 	for _, code := range codes {
 		filter := doc{"code": code}
-		row := merge(p.filter, filter, doc{"activated": false})
+		row := merge(p.filter, filter, a.fields(), doc{"activated": false, "studioImport": true})
 		var previous doc
-		err := p.collection.FindOneAndUpdate(ctx, merge(filter, p.statuses()["available"]), doc{"$set": row}).Decode(&previous)
+		err := p.collection.FindOneAndUpdate(ctx, merge(filter, p.statuses()["available"]), a.transfer(p.filter)).Decode(&previous)
 		if err == nil {
 			b.duplicates = append(b.duplicates, doc{"code": code, "existingBotId": previous["botId"], "existingQuizId": previous["quizId"], "newBotId": row["botId"], "newQuizId": row["quizId"], "action": "updated"})
 			b.saved++
@@ -205,11 +208,16 @@ func (s service) upload(r *http.Request) (any, error) {
 	}
 	if quiz {
 		bot, quizID := r.PostForm.Get("botId"), r.PostForm.Get("quizId")
-		if bot == "" || quizID == "" {
+		if !identifier.MatchString(bot) || !identifier.MatchString(quizID) {
 			return nil, failure{400, "Не указан ID бота или квиза"}
 		}
-		b, err := s.quizPool(bot, quizID).importQuiz(r.Context(), codes)
+		p := s.quizPool(bot, quizID)
+		a, err := s.begin(r, p, "replace", len(codes), nil)
 		if err != nil {
+			return nil, err
+		}
+		b, err := p.importQuiz(r.Context(), codes, a)
+		if err = a.finish(r.Context(), int64(b.saved-len(b.duplicates)), int64(len(b.duplicates)), err); err != nil {
 			return nil, err
 		}
 		return merge(b.response(len(codes)), doc{"message": fmt.Sprintf("Файл с промокодами успешно загружен для квиза %s", quizID), "filename": header.Filename,
@@ -223,8 +231,13 @@ func (s service) upload(r *http.Request) (any, error) {
 	if web.Map(cfg["rewards"])[period] == nil {
 		return nil, failure{400, "Неверный период лояльности"}
 	}
-	b, err := s.loyaltyPool(bot, period).importLoyalty(r.Context(), codes)
+	p := s.loyaltyPool(bot, period)
+	a, err := s.begin(r, p, "import", len(codes), nil)
 	if err != nil {
+		return nil, err
+	}
+	b, err := p.importLoyalty(r.Context(), codes, a)
+	if err = a.finish(r.Context(), int64(b.saved), 0, err); err != nil {
 		return nil, err
 	}
 	msg := fmt.Sprintf("Успешно добавлено %d новых промокодов для периода %s", b.saved, period)

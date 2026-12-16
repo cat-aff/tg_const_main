@@ -656,3 +656,12 @@ dialog::backdrop { background: #111d38a0; backdrop-filter: blur(3px); overflow: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
+
+.sidebar-nav small.critical-count { background: #713b4b; color: #ffe2db; }
+@media (max-height: 940px) {
+  .sidebar .brand-link { padding-block: 14px; }
+  .sidebar-nav a { min-height: clamp(32px, calc((100dvh - 215px) / 14), 43px); padding-block: 5px; margin-bottom: 0; }
+  .sidebar-nav p { padding-block: 4px; }
+  .sidebar-nav p:not(:first-child) { margin-top: 4px; }
+  .sidebar .sidebar-footer { padding-block: 5px; }
+}

@@ -3,7 +3,9 @@ import { Download, FileUp, Plus, Search, Trash2 } from 'lucide-react';
 import { t } from './i18n.js';
 import { day, exportExcel, number, periods, uid } from './data';
 import { periodName } from './loyalty-periods.js';
-import { Button, Confirm, DataTable, Field, IconButton, PanelHeader, Status } from './ui';
+import { Button, Confirm, DataTable, Field, IconButton, PanelHeader } from './ui';
+import { StockControls, VoucherState } from './VoucherTools';
+import { expiryValue, voucherDate, voucherLabel } from './voucher-labels.js';
 import { archiveHref } from './workspace-api';
 import { useLiveResource } from './live-resource.js';
 import { voucherApi } from './voucher-api.js';
@@ -65,8 +67,8 @@ function LiveCodeInventory({ bot, scope, kind, rewardPeriod, title, notify }) {
   function changeFilter(values) {
     setFilters(previous => ({ ...previous, page: 1, ...values }));
   }
-  async function add(codes, moveUnused) {
-    const result = await voucherApi.add(bot.id, type, scope, codes, moveUnused);
+  async function add(codes, moveUnused, expiresAt) {
+    const result = await voucherApi.add(bot.id, type, scope, codes, moveUnused, expiresAt);
     reload();
     return result;
   }
@@ -76,12 +78,13 @@ function LiveCodeInventory({ bot, scope, kind, rewardPeriod, title, notify }) {
     else changeFilter({ page: 1 });
   }
   return <Inventory title={title} notify={notify} codes={data?.rows ?? []} available={data?.available} used={data?.used}
-    add={add} remove={remove} remote={{ data, error, filters, changeFilter, reload }}
+    add={add} remove={remove} remote={{ data, error, filters, changeFilter, reload, botId: bot.id, type, scope }}
     exportHref={voucherApi.exportHref(bot.id, type, scope)} showProtected={type !== 'loyalty'} />;
 }
 
 function Inventory({ title, notify, codes, available, used, add, remove, archive, remote, exportHref, showProtected }) {
   const [text, setText] = useState('');
+  const [expiry, setExpiry] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [confirm, setConfirm] = useState(false);
@@ -93,6 +96,7 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
   const protectedCount = remote?.data?.protected;
   const stockDetail = available === undefined ? undefined : [
     number(available) + t(' доступно · ') + number(used) + t(' видано'),
+    remote?.data?.expired > 0 && voucherLabel('expired') + ' · ' + number(remote.data.expired),
     protectedCount > 0 && t('З історією видачі: {count}', { count: number(protectedCount) }),
   ].filter(Boolean).join(' · ');
   async function mutate(operation) {
@@ -105,7 +109,8 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
   }
   async function submit(values, moveUnused = false) {
     if (!values.length) throw new Error('Не знайдено жодного коду для імпорту.');
-    const result = await add(values, moveUnused);
+    const result = await add(values, moveUnused, moveUnused ? undefined : expiryValue(expiry));
+    if (result.added) setExpiry('');
     setReceipt({ ...result, moved: result.moved ?? 0, codes: result.transferable ? values : [] });
     if (result.added || result.moved) setText('');
   }
@@ -117,6 +122,7 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
       {archive && <a className="button secondary" href={archive}>{t("Ваучери в архіві")}</a>}
     </PanelHeader>
     {failure && <p className="panel-inset" role="alert">{t(failure)}</p>}
+    {remote && <StockControls remote={remote} expiry={expiry} setExpiry={setExpiry} pending={pending} />}
     <div className="inventory-form">
       <form className="inline-input" onSubmit={e => {
         e.preventDefault();
@@ -148,11 +154,13 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
           : t('Додано {added} · Перенесено {moved} · Доступно тут з файлу: {count}', {
             added: number(receipt.added), moved: number(receipt.moved), count: number(receipt.availableHere),
           })}
+        {receipt.expired > 0 && <> · {voucherLabel('expired')} · {number(receipt.expired)}</>}
         {receipt.issued > 0 && <> · {t('Уже видано: {count}', { count: number(receipt.issued) })}</>}
         {receipt.protected > 0 && <> · {t('З історією видачі: {count}', { count: number(receipt.protected) })}</>}
         {receipt.transferable > 0 && <> · {t('Невиданих кодів в інших запасах: {count}', { count: number(receipt.transferable) })}</>}
       </>}</div>
       {receipt?.transferable > 0 && <div className="row-actions">
+        {remote && <small>{voucherLabel('kept')}</small>}
         <Button disabled={pending} onClick={() => mutate(() => submit(receipt.codes, true))}>{t('Перенести сюди')}</Button>
       </div>}
     </div>
@@ -165,16 +173,18 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
         <option value="all">{t("Усі статуси")}</option>
         <option value="available">{t("Доступні")}</option>
         <option value="used">{t("Видані")}</option>
+        {remote && <option value="expired">{voucherLabel('expired')}</option>}
         {showProtected && <option value="protected">{t('З історією видачі')}</option>}
       </select>
     </div>}
     {remote?.error ? <div className="panel-inset" role="alert">{t(remote.error.message)} <Button onClick={remote.reload}>{t('Спробувати знову')}</Button></div>
       : remote && !remote.data ? <p className="panel-inset" role="status">{t('Завантажуємо…')}</p> :
-    <DataTable label={t("Ваучери")} headings={[t("Код"), t("Статус"), t("Користувач")]} empty={!filtered.length}>
+    <DataTable label={t("Ваучери")} headings={[t("Код"), t("Статус"), t("Користувач"), ...(remote ? [voucherLabel('issuedAt'), voucherLabel('expiry')] : [])]} empty={!filtered.length}>
       {filtered.map(code => <tr key={code.id}><th scope="row"><code>{code.code}</code></th>
-        <td><Status value={code.used || code.protected ? 'draft' : 'active'}
-          label={t(code.protected ? 'З історією видачі' : code.used ? 'Видано' : 'Доступний')} /></td>
-        <td>{code.user || code.usedBy || '—'}</td></tr>)}
+        <td><VoucherState state={code.protected ? 'protected' : code.used ? 'used' : code.expired ? 'expired' : 'available'} /></td>
+        <td>{code.user || code.usedBy || '—'}</td>
+        {remote && <><td>{voucherDate(code.usedAt)}</td><td>{voucherDate(code.expiresAt)}</td></>}
+      </tr>)}
     </DataTable>}
     {remote?.data && (remote.filters.page > 1 || remote.data.total > remote.data.pageSize) && <div className="panel-inset row-actions">
       <Button disabled={remote.filters.page <= 1} onClick={() => remote.changeFilter({ page: remote.filters.page - 1 })}>{t('Попередня')}</Button>

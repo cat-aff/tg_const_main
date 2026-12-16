@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { BarChart3, Bot, ChevronRight, CircleCheck, Gift, LayoutDashboard, Menu, Search, Settings, ShieldCheck, Ticket, Trophy, Waypoints, X } from 'lucide-react';
+import { HeartPulse, MessagesSquare, Users, ShieldAlert, BarChart3, Bot, ChevronRight, CircleCheck, Gift, LayoutDashboard, Menu, Search, Settings, ShieldCheck, Ticket, Trophy, Waypoints, X } from 'lucide-react';
 import LanguageSelect from './LanguageSelect';
 import WorkspaceSearch from './WorkspaceSearch';
 import { LiveAuthentication, LiveSettings, LiveTeam, ResourceState } from './LiveAccounts';
@@ -16,15 +16,19 @@ const Loyalty = lazy(() => import('./LiveLoyalty'));
 const Giveaways = lazy(() => import('./LiveGiveaways'));
 const Vouchers = lazy(() => import('./Vouchers'));
 const Analytics = lazy(() => import('./Analytics'));
+const Crm = lazy(() => import('./Crm'));
+const Messaging = lazy(() => import('./Messaging'));
+const Operations = lazy(() => import('./Operations'));
 const platformPages = [
   ['overview', 'Огляд', LayoutDashboard], ['bots', 'Мої боти', Bot], ['builder', 'Конструктор', Waypoints],
   ['quizzes', 'Квізи та вікторини', Trophy], ['loyalty', 'Лояльність', Gift], ['giveaways', 'Розіграші', Gift],
-  ['vouchers', 'Ваучери', Ticket], ['analytics', 'Аналітика', BarChart3],
+  ['vouchers', 'Ваучери', Ticket], ['crm', 'Клієнти', Users], ['messaging', 'Розсилки', MessagesSquare],
+  ['analytics', 'Аналітика', BarChart3], ['issues', 'Центр проблем', ShieldAlert], ['system', 'Стан системи', HeartPulse],
 ];
 const settingsPage = ['settings', 'Налаштування', Settings];
 const teamPage = ['team', 'Команда й доступ', ShieldCheck];
 const pages = [...platformPages, settingsPage, teamPage];
-const botPages = new Set(['builder', 'quizzes', 'loyalty', 'giveaways', 'vouchers', 'analytics', 'results', 'preview']);
+const botPages = new Set(['builder', 'quizzes', 'loyalty', 'giveaways', 'vouchers', 'analytics', 'crm', 'messaging', 'results', 'preview']);
 const scenarioPages = new Set(['builder', 'quizzes', 'vouchers', 'preview']);
 
 function readLocation() {
@@ -42,6 +46,24 @@ function readLocation() {
 }
 
 const loadBots = signal => studioApi.list(signal, { authenticated: true });
+
+function CriticalCount() {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      if (document.hidden) return;
+      try {
+        const { critical } = await studioApi.request('/studio/operations/count', { signal: controller.signal });
+        setCount(critical);
+      } catch { /* A missed refresh must not interrupt editing. */ }
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, []);
+  return count > 0 ? <small className="critical-count" title={t('Критичні')}>{count}</small> : null;
+}
 
 function LiveWorkspace({ actor }) {
   const [location, setLocation] = useState(readLocation);
@@ -65,6 +87,9 @@ function LiveWorkspace({ actor }) {
   const name = pages.find(([id]) => id === page)?.[1] ?? 'Конструктор';
   const managementPages = actor.role === 'superadmin' ? [teamPage, settingsPage] : [settingsPage];
   const request = studioApi.request;
+  useEffect(() => {
+    document.querySelector('.sidebar-nav [aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  }, [page, menu]);
 
   useEffect(() => {
     function update() {
@@ -139,6 +164,7 @@ function LiveWorkspace({ actor }) {
     ? <LiveTeam actor={actor} request={request} notify={notify} /> : <Empty title={t('Доступ обмежено')} />;
   else if (!botsResource.data) content = <ResourceState resource={botsResource} />;
   else if (page === 'overview') content = <LiveOverview {...botControls} notify={notify} />;
+  else if (page === 'issues' || page === 'system') content = <Operations page={page} {...common} />;
   else if (page === 'bots') content = <Bots data={{ bots }} {...botControls} live />;
   else if (botPages.has(page) && (!bot || (location.id && bot.id !== location.id))) {
     content = <Empty title={t(location.id ? 'Бот недоступний' : 'Спочатку створіть бота')}>
@@ -153,8 +179,8 @@ function LiveWorkspace({ actor }) {
     const blockId = location.params.get('block') ?? '';
     content = <Results key={bot.id + '/' + blockId} botId={bot.id} blockId={blockId} />;
   } else {
-    const Page = { loyalty: Loyalty, giveaways: Giveaways, analytics: Analytics }[page];
-    content = <Page key={bot.id} {...common} data={{ bots }} live />;
+    const Page = { loyalty: Loyalty, giveaways: Giveaways, analytics: Analytics, crm: Crm, messaging: Messaging }[page];
+    content = <Page key={bot.id + location.query} {...common} actor={actor} params={location.params} data={{ bots }} live />;
   }
 
   return <div className={'shell' + (editor ? ' shell-editor' : '')}>
@@ -171,10 +197,11 @@ function LiveWorkspace({ actor }) {
         {[[ 'ПЛАТФОРМА', platformPages ], [ 'КЕРУВАННЯ', managementPages ]].map(([label, links]) =>
           <React.Fragment key={label}><p>{t(label)}</p>
             {links.map(([id, label, Icon]) => {
+              if (id === 'messaging' && actor.role !== 'superadmin') return null;
               const hash = id + (bot && botPages.has(id) ? '/' + encodeURIComponent(bot.id) : '');
               return <a key={id} href={'#' + hash} aria-label={t(label)} title={t(label)}
                 aria-current={page === id ? 'page' : undefined} onClick={event => navLink(event, hash)}>
-                <Icon size={18} aria-hidden="true" /><span>{t(label)}</span>
+                <Icon size={18} aria-hidden="true" /><span>{t(label)}</span>{id === 'issues' && <CriticalCount />}
               </a>;
             })}
           </React.Fragment>)}

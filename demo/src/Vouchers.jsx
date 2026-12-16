@@ -1,6 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { ArrowLeft, Plus } from 'lucide-react';
 import CodeInventory from './CodeInventory';
+import { StockLabel, VoucherLookup } from './VoucherTools';
+import { voucherLabel } from './voucher-labels.js';
 import { number } from './data';
 import { t } from './i18n.js';
 import { matchesSearch } from './list-search.js';
@@ -11,11 +13,15 @@ import { voucherApi } from './voucher-api.js';
 
 const labels = { quiz: 'Квіз', trivia: 'Вікторина', loyalty: 'Лояльність' };
 
-function PoolTable({ label, pools, botId }) {
-  return <DataTable label={label} headings={[t('Назва'), t('Тип запасу'), t('Доступні'), t('Видані'), '']}>
+function PoolTable({ label, pools, botId, threshold }) {
+  const live = threshold != null;
+  return <DataTable label={label} headings={[t('Назва'), t('Тип запасу'), t('Доступні'), t('Видані'), ...(live ? [voucherLabel('issued7d'), voucherLabel('left')] : []), '']}>
     {pools.map(item => <tr key={item.kind + '/' + item.id}>
       <th scope="row">{item.name}</th><td>{t(labels[item.kind])}</td>
-      <td className="numeric">{number(item.available)}</td><td className="numeric">{number(item.used)}</td>
+      <td className="numeric">{live ? <StockLabel item={item} threshold={threshold} /> : number(item.available)}</td>
+      <td className="numeric">{number(item.used)}</td>
+      {live && <><td className="numeric">{number(item.issued7d ?? 0)}</td>
+        <td className="numeric">{item.available ? item.daysLeft == null ? '—' : number(item.daysLeft) : '0'}</td></>}
       <td><a className="button secondary" href={vouchersHref(botId, item.kind, item.id)}
         aria-label={t('Поповнити') + ' · ' + item.name}><Plus size={15} aria-hidden="true" />{t('Поповнити')}</a></td>
     </tr>)}
@@ -53,6 +59,7 @@ function VoucherPage({ data, bot, query, change, notify, overview }) {
 
   return <>
     <PageHeader title={t('Ваучери')} description={t('Кожен квіз, вікторина й період лояльності мають свій запас кодів.')}>
+      {overview && <VoucherLookup bots={data.bots} />}
       {bot && <BotSelect bots={data.bots} value={bot.id} onChange={selectBot} />}
     </PageHeader>
     {!bot ? <Empty title={t('Спочатку створіть бота')} />
@@ -64,11 +71,11 @@ function VoucherPage({ data, bot, query, change, notify, overview }) {
       <div className="row-actions">
         <a className="button secondary" href={vouchersHref(bot.id)}><ArrowLeft size={16} aria-hidden="true" />{t('Усі запаси')}</a>
       </div>
-      <CodeInventory key={pool.kind + '/' + pool.id} data={data} bot={bot} scope={pool.id}
+      <CodeInventory key={bot.id + '/' + pool.kind + '/' + pool.id} data={data} bot={bot} scope={pool.id}
         title={pool.name} rewardPeriod={pool.rewardPeriod} kind={pool.kind} live={Boolean(overview)} change={change} notify={notify} />
     </div> : <div className="stack">
       <section className="panel">
-        <PanelHeader title={t('Активні запаси')} />
+        <PanelHeader title={t('Активні запаси')} detail={overview && voucherLabel('basis')} />
         <div className="table-filters archive-filters">
           <Field label={t('Тип запасу')}>
             <select value={filter} onChange={event => setFilter(event.target.value)}>
@@ -78,12 +85,12 @@ function VoucherPage({ data, bot, query, change, notify, overview }) {
           </Field>
           <SearchField label={t('Пошук запасу')} placeholder={t('Назва квізу, вікторини або періоду')} value={search} onChange={setSearch} />
         </div>
-        {active.length ? <PoolTable label={t('Активні запаси')} pools={active} botId={bot.id} /> :
+        {active.length ? <PoolTable label={t('Активні запаси')} pools={active} threshold={stock?.defaultThreshold} botId={bot.id} /> :
           <Empty title={t(visible.length ? 'Немає активних запасів' : 'Нічого не знайдено')} />}
       </section>
       {other.length > 0 && <details className="panel voucher-other-pools" open={Boolean(search.trim())}>
         <summary>{t('Інші запаси')} <small>({number(other.length)})</small></summary>
-        <PoolTable label={t('Інші запаси')} pools={other} botId={bot.id} />
+        <PoolTable label={t('Інші запаси')} pools={other} threshold={stock?.defaultThreshold} botId={bot.id} />
       </details>}
     </div>}
   </>;

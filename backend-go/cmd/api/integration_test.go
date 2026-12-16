@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -41,9 +42,20 @@ func TestStandalone(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := routes(ctx, db, store, config{secret: strings.Repeat("x", 32), uploads: t.TempDir(), backups: t.TempDir()})
-	if err = app.auth.EnsureIndexes(ctx); err != nil {
-		t.Fatal(err)
+	for _, ensure := range app.ensure {
+		if err = ensure(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
+	workerCtx, stop := context.WithCancel(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- app.runWorker(workerCtx, db) }()
+	defer func() {
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	}()
 	const pass = "Test-only-43091751"
 	if err = adminauth.Bootstrap(ctx, db, "demo", "Admin", pass); err != nil {
 		t.Fatal(err)
@@ -81,7 +93,9 @@ func TestStandalone(t *testing.T) {
 	}
 	call("GET", "health", nil, 200)
 	call("GET", "bots", nil, 401)
+	call("GET", "studio/operations", nil, 401)
 	csrf = web.String(call("POST", "auth/login", M{"login": "demo", "password": pass}, 200)["csrfToken"])
+	call("GET", "studio/operations", nil, 200)
 	create := M{"name": "Приклад", "token": "test-1", "username": "examplebot"}
 	bot := web.String(call("POST", "bots", create, 200)["id"])
 	if bot == "" {

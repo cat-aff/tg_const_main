@@ -13,6 +13,7 @@ import (
 
 	"brandbot/internal/reports"
 	"brandbot/internal/web"
+	"brandbot/internal/work"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -23,6 +24,8 @@ type service struct {
 	db       *mongo.Database
 	reports  *reports.Service
 	overview overviewCache
+	queue    *work.Queue
+	uploads  string
 }
 type route func(*http.Request) (any, error)
 type file struct {
@@ -41,7 +44,13 @@ var badFilter = requestError{400, "Некорректный фильтр."}
 const pageSize = 30
 
 func Register(mux *http.ServeMux, db *mongo.Database) func(ctx context.Context) {
-	s := &service{db: db, reports: reports.New(db)}
+	return RegisterWithQueue(mux, db, nil, "")
+}
+func RegisterWithQueue(mux *http.ServeMux, db *mongo.Database, q *work.Queue, uploads string) func(context.Context) {
+	s := &service{db: db, reports: reports.New(db), queue: q, uploads: uploads}
+	if q != nil {
+		q.Register("excel", s.buildExport)
+	}
 	mux.HandleFunc("GET /api/studio/reports/overview", handle(s.dashboard))
 	mux.HandleFunc("GET /api/studio/reports/{botId}/activity", handle(s.activity))
 	mux.HandleFunc("GET /api/studio/reports/{botId}/sources", handle(s.sources))

@@ -1,3 +1,4 @@
+import { en as opsEnglish, ru as opsRussian } from './locales/operations.js';
 import english from './locales/en.js';
 import russian from './locales/ru.js';
 import { en as adminEnglish, ru as adminRussian } from './locales/live-admin.js';
@@ -8,8 +9,8 @@ const preferenceMaxAge = 365 * 24 * 60 * 60;
 
 export const languages = {
   uk: { name: 'Українська', locale: 'uk-UA', messages: {} },
-  en: { name: 'English', locale: 'en-US', messages: { ...english, ...adminEnglish } },
-  ru: { name: 'Русский', locale: 'ru-RU', messages: { ...russian, ...adminRussian } },
+  en: { name: 'English', locale: 'en-US', messages: { ...opsEnglish, ...english, ...adminEnglish } },
+  ru: { name: 'Русский', locale: 'ru-RU', messages: { ...opsRussian, ...russian, ...adminRussian } },
 };
 
 function languageCookie() {

@@ -10,6 +10,7 @@ import (
 
 	"brandbot/internal/telegram"
 	"brandbot/internal/web"
+	"brandbot/internal/work"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -42,7 +43,28 @@ var (
 type action func(*http.Request, *giveaway) (doc, error)
 
 func Register(mux *http.ServeMux, db *mongo.Database, uploadsDir string, gateway *telegram.Gateway) {
+	RegisterWithQueue(mux, db, uploadsDir, gateway, nil)
+}
+
+func RegisterWithQueue(mux *http.ServeMux, db *mongo.Database, uploadsDir string, gateway *telegram.Gateway, q *work.Queue) {
 	s := &service{db: db, uploads: uploadsDir, gateway: gateway, render: renderVideo}
+	if q != nil {
+		// A job may render the already committed draw, never send to Telegram.
+		q.Register("video", func(ctx context.Context, filter doc) (doc, error) {
+			var g giveaway
+			if err := db.Collection("giveaways").FindOne(ctx, filter).Decode(&g); err != nil {
+				return nil, err
+			}
+			path, err := renderVideo(ctx, uploadsDir, &g)
+			return doc{"file": path}, err
+		})
+		s.render = func(ctx context.Context, dir string, g *giveaway) (string, error) {
+			filter := g.filter()
+			filter["updatedAt"] = g.UpdatedAt
+			result, err := q.Do(ctx, "video", filter)
+			return web.String(result["file"]), err
+		}
+	}
 	s.routes(mux)
 }
 

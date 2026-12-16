@@ -66,6 +66,12 @@ func (s *Store) Quiz(ctx context.Context, bot, quiz string, user int64) (Claim, 
 	return s.claim(ctx, "promocodes", bson.M{"botId": bot, "quizId": quiz}, user, identity(bot, quiz, user))
 }
 
+// NotExpired is shared by the stock screens and the atomic claim filter.
+// Older uploads have no expiry. Issued codes keep their original owner.
+func NotExpired(at time.Time) bson.M {
+	return bson.M{"$or": bson.A{bson.M{"expiresAt": nil}, bson.M{"expiresAt": bson.M{"$gt": at}}}}
+}
+
 func (s *Store) claim(ctx context.Context, collection string, scope bson.M, user int64, key string) (Claim, error) {
 	codes := s.db.Collection(collection)
 	assigned := bson.M{"activated": true, "activatedBy": user}
@@ -97,7 +103,9 @@ func (s *Store) claim(ctx context.Context, collection string, scope bson.M, user
 	} else {
 		scope["activated"] = false
 	}
-	update := bson.M{"$set": bson.M{"activated": true, "activatedBy": user, "activatedAt": time.Now(), "allocationKey": key}}
+	now := time.Now()
+	scope["$or"] = NotExpired(now)["$or"]
+	update := bson.M{"$set": bson.M{"activated": true, "activatedBy": user, "activatedAt": now, "allocationKey": key}}
 	opts := options.FindOneAndUpdate().SetSort(bson.D{{Key: "_id", Value: 1}}).SetReturnDocument(options.After).SetProjection(projection)
 	err := codes.FindOneAndUpdate(ctx, scope, update, opts).Decode(&voucher)
 	if err == nil {

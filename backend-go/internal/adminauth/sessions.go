@@ -46,6 +46,9 @@ func current(r *http.Request) principal {
 	return p
 }
 
+// ActorID identifies the authenticated author of an administrative change.
+func ActorID(r *http.Request) string { return current(r).Account.ID.Hex() }
+
 func IsSuperadmin(r *http.Request) bool {
 	return current(r).Account.Role == "superadmin"
 }

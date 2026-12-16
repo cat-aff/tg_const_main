@@ -126,6 +126,9 @@ func TestStudioMongo(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	if err = EnsureIndexes(ctx, db); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	reload := make(chan string, 1)
 	studio.Register(mux, db, t.TempDir(), func(id string) { reload <- id }, nil)

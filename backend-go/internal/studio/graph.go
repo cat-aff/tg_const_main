@@ -105,6 +105,13 @@ func filterTargets(v any, allowed func(string) bool) doc {
 	}
 	return b
 }
+
+// PublishedReachable deliberately ignores draft changes and archived draft metadata.
+func PublishedReachable(row doc) []any {
+	bot := Bot(doc{"id": row["id"], "isActive": row["isActive"], "editorState": row["editorState"], "username": row["username"], "botUsername": row["botUsername"], "handle": row["handle"]})
+	bot["blocks"] = bot["published"]
+	return reachable(bot)
+}
 func reachable(bot doc) []any {
 	handle := strings.TrimPrefix(str(bot["handle"]), "@")
 	archive := obj(bot["archivedCampaigns"])

@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"brandbot/internal/web"
+	"brandbot/internal/work"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -21,8 +23,29 @@ type service struct {
 	previews *previewer
 }
 
-func Register(mux *http.ServeMux, dir string) {
-	s := &service{dir: dir, previews: diskPreviewer(dir)}
+func Register(mux *http.ServeMux, dir string) { RegisterWithQueue(mux, dir, nil) }
+func RegisterWithQueue(mux *http.ServeMux, dir string, q *work.Queue) {
+	p := diskPreviewer(dir)
+	if q != nil {
+		q.Register("preview", func(ctx context.Context, payload bson.M) (bson.M, error) {
+			name := web.String(payload["file"])
+			if !Filename(name) || !visual.MatchString(name) {
+				return nil, os.ErrInvalid
+			}
+			path := filepath.Join(dir, name)
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				return nil, os.ErrInvalid
+			}
+			_, err = p.get(previewKey(info), path)
+			return nil, err
+		})
+		p.enqueue = func(ctx context.Context, name string) error {
+			_, err := q.Submit(ctx, "preview", bson.M{"file": name})
+			return err
+		}
+	}
+	s := &service{dir, p}
 	mux.HandleFunc("POST /api/upload-media", s.upload)
 	mux.HandleFunc("DELETE /api/delete-media", s.remove)
 	mux.HandleFunc("POST /api/cleanup-unused-media", s.cleanup)
@@ -83,7 +106,9 @@ func (s *service) upload(w http.ResponseWriter, r *http.Request) {
 	// arrives first it shares the same render via singleflight.
 	if visual.MatchString(name) {
 		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
-			go s.previews.get(previewKey(info), path)
+			if s.previews.enqueue == nil || s.previews.enqueue(r.Context(), name) != nil {
+				go s.previews.get(previewKey(info), path)
+			}
 		}
 	}
 	web.JSON(w, 200, bson.M{"success": true, "file": bson.M{"filename": name, "originalname": f.Filename, "mimetype": typ, "size": f.Size, "path": "/uploads/" + name}})

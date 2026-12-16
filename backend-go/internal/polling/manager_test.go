@@ -373,6 +373,18 @@ func TestPollThroughRestart(t *testing.T) {
 		if got := push(msg(29, "/start"), msg(30, "/start")); got["text"] != "Меню" || len(mock.messages()) != before+2 {
 			t.Fatal("bad message stalled polling", got)
 		}
+		for n, cmd := range []string{"/unsubscribe", "/subscribe"} {
+			off := n == 0
+			sent := len(mock.messages())
+			event := msg(31+n, cmd)
+			push(event, event)
+			if len(mock.messages()) != sent+1 {
+				t.Fatal("preference confirmation sent twice or missing")
+			}
+			if err := db.Collection("users").FindOne(ctx, doc{"userId": 301, "notificationsDisabled": off}).Err(); err != nil {
+				t.Fatal(cmd, err)
+			}
+		}
 	}
 }
 

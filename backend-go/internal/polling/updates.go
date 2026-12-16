@@ -105,6 +105,9 @@ func (w *worker) handle(ctx context.Context, u update) error {
 		}
 		return w.user(ctx, p, u.ID, "", "message")
 	}
+	if handled, err := w.preference(ctx, u); handled {
+		return err
+	}
 	chat := u.Message.Chat.ID
 	input := scenario.Update{Text: u.Message.Text}
 	action := "message"
@@ -141,6 +144,9 @@ func (w *worker) handle(ctx context.Context, u update) error {
 			return err
 		}
 		err := w.respond(ctx, event, d)
+		if telegram.Status(err) == 400 || telegram.Status(err) == 413 {
+			w.failure(err)
+		}
 		switch status := telegram.Status(err); {
 		case status == 403:
 			if chat == p.ID {

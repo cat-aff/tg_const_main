@@ -62,6 +62,7 @@ jobs:
         working-directory: backend-go
         env:
           API_DISPOSABLE_MONGO: '1'
+          CRM_DISPOSABLE_MONGO: '1'
           ADMIN_DISPOSABLE_MONGO: '1'
           APPROVER_DISPOSABLE_MONGO: '1'
           METRICS_DISPOSABLE_MONGO: '1'

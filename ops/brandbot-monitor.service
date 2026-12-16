@@ -1,0 +1,12 @@
+[Unit]
+Description=Brandbot host and backup status
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/brandbot-infra/brandbot-monitor.py
+TimeoutStartSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/brandbot-infra/status
+PrivateTmp=yes
+PrivateDevices=yes

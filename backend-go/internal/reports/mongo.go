@@ -12,18 +12,30 @@ func dayKey(field string) bson.M {
 	return bson.M{"$dateToString": bson.M{"date": "$" + field, "format": "%Y-%m-%d"}}
 }
 
-func audienceStages(presets bool) []bson.M {
+func visitorGroup() bson.M {
 	pair := bson.D{{Key: "botId", Value: "$botId"}, {Key: "userId", Value: "$userId"}}
+	return bson.M{"$group": bson.M{"_id": pair, "lastSeen": bson.M{"$max": "$date"}}}
+}
+
+func audienceStages(presets bool) []bson.M {
 	if !presets {
-		return []bson.M{{"$group": bson.M{"_id": pair}}, {"$count": "count"}}
+		return []bson.M{visitorGroup(), {"$count": "count"}}
 	}
 	return []bson.M{
-		{"$group": bson.M{"_id": pair, "lastSeen": bson.M{"$max": "$date"}}},
+		visitorGroup(),
 		{"$group": bson.M{"_id": dayKey("lastSeen"), "count": bson.M{"$sum": 1}}},
 	}
 }
 
 func (s *Service) load(ctx context.Context, first, last time.Time, bot string, presets bool) (snapshot, error) {
+	var audience []audienceCount
+	days, err := s.totals(ctx, first, last, bot, &audience, audienceStages(presets)...)
+	return snapshot{daily: days, audience: audience}, err
+}
+
+// The dashboard worker needs per-visitor last dates to merge overlapping
+// windows. Ad hoc reports only need counts, so Mongo groups those in place.
+func (s *Service) totals(ctx context.Context, first, last time.Time, bot string, audience any, stages ...bson.M) ([]Day, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	g, ctx := errgroup.WithContext(ctx)
@@ -45,9 +57,8 @@ func (s *Service) load(ctx context.Context, first, last time.Time, bot string, p
 			return cursor.All(ctx, target)
 		})
 	}
-	var audience []audienceCount
 	var activity, quizzes, trivias, promos, loyalty []Day
-	query("dailyuseractivities", "date", &audience, audienceStages(presets)...)
+	query("dailyuseractivities", "date", audience, stages...)
 	query("dailyactivitystats", "date", &activity, bson.M{"$group": bson.M{
 		"_id": dayKey("date"), "active": bson.M{"$sum": "$activeUsers"},
 		"starts": bson.M{"$sum": "$totalCommands"}, "clicks": bson.M{"$sum": "$totalButtonClicks"},
@@ -60,7 +71,7 @@ func (s *Service) load(ctx context.Context, first, last time.Time, bot string, p
 	count("promocodes", "activatedAt", "vouchers", &promos)
 	count("loyaltypromocodes", "activatedAt", "vouchers", &loyalty)
 	if err := g.Wait(); err != nil {
-		return snapshot{}, err
+		return nil, err
 	}
-	return snapshot{daily: merge(activity, quizzes, trivias, promos, loyalty), audience: audience}, nil
+	return merge(activity, quizzes, trivias, promos, loyalty), nil
 }

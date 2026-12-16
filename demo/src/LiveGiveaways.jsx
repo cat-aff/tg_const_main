@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Gift, Plus } from 'lucide-react';
+import { copy, messageLink } from './CrmCopy';
 import { date } from './data';
 import { giveawayCopy } from './bot-copy.js';
 import { createGiveawayApi } from './giveaway-api';
@@ -11,7 +12,7 @@ import { BotSelect, Button, Empty, Field, Modal, PageHeader, PanelHeader, Search
 
 const views = [['current', 'У роботі'], ['archive', 'Архів']];
 
-export default function LiveGiveaways({ bots, bot, setBot, notify, request = studioApi.request }) {
+export default function LiveGiveaways({ bots, bot, setBot, notify, actor, request = studioApi.request }) {
   const api = useMemo(() => createGiveawayApi(request), [request]);
   const botId = bot?.id;
   const [index, setIndex] = useState({ rows: [], botId: null, error: '' });
@@ -66,6 +67,8 @@ export default function LiveGiveaways({ bots, bot, setBot, notify, request = stu
   return <>
     <PageHeader title={t('Розіграші')} description={t('Учасники, призи, жеребкування та публікація результатів.')}>
       <BotSelect bots={bots} value={botId} onChange={id => choose(() => { setSelection(''); setBot(id); })} />
+      {actor?.role === 'superadmin' && selected?.status === 'completed' &&
+        <a className="button secondary" href={messageLink(botId, { giveaway: selected._id })}>{copy('contact')}</a>}
       <Button icon={Plus} variant="primary" disabled={!botId} onClick={() => choose(() => setCreating(true))}>{t('Новий розіграш')}</Button>
     </PageHeader>
     {!botId ? <Empty title={t('Спочатку створіть бота')} /> :

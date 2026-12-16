@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"brandbot/internal/rewards"
 	"brandbot/internal/telegram"
 	"brandbot/internal/web"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -53,15 +54,15 @@ func duplicateOnly(err error) bool {
 
 // A quiz voucher is unique across campaigns. Loyalty vouchers are unique
 // inside a bot and period. Neither path overwrites an existing assignment.
-func (p pool) insert(ctx context.Context, key doc, codes []string) (int64, error) {
+func (p pool) insert(ctx context.Context, key doc, codes []string, a audit) (int64, error) {
 	writes := make([]mongo.WriteModel, len(codes))
-	now := time.Now()
+	fields := a.fields()
+	if p.interactive {
+		fields["studioImport"] = true
+	}
 	for i, code := range codes {
 		filter := merge(key, doc{"code": code})
-		row := merge(p.filter, doc{"_id": bson.NewObjectID(), "code": code, "activated": false})
-		if !p.interactive {
-			row["createdAt"] = now
-		}
+		row := merge(p.filter, fields, doc{"_id": bson.NewObjectID(), "code": code, "activated": false})
 		writes[i] = mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(doc{"$setOnInsert": row}).SetUpsert(true)
 	}
 	result, err := p.collection.BulkWrite(ctx, writes, options.BulkWrite().SetOrdered(false))
@@ -91,23 +92,39 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 	status := p.statuses()
 	transferable := merge(status["available"], doc{"$nor": bson.A{p.filter}})
 	var added, moved int64
+	var expiry *time.Time
+	op := "import"
 	if body["moveUnused"] == true {
 		if !p.interactive {
 			return nil, failure{400, "Этот запас не поддерживает перенос кодов."}
 		}
-		// Recheck the complete condition at update time, including on retries.
-		result, err := p.collection.UpdateMany(r.Context(), merge(query, transferable), doc{"$set": merge(p.filter, doc{"activated": false})})
-		if err != nil {
-			return nil, err
-		}
-		moved = result.ModifiedCount
-	} else {
-		added, err = p.insert(r.Context(), key, codes)
-		if err != nil {
-			return nil, err
-		}
+		op = "move"
 	}
-	states := map[string]doc{"issued": status["used"], "availableHere": p.unused()}
+	if raw, ok := body["expiresAt"]; ok && raw != nil {
+		at, err := time.Parse(time.RFC3339, web.String(raw))
+		if err != nil || !at.After(time.Now()) || op == "move" {
+			return nil, failure{400, "Укажите будущий срок действия для новых кодов."}
+		}
+		expiry = &at
+	}
+	a, err := s.begin(r, p, op, len(codes), expiry)
+	if err != nil {
+		return nil, err
+	}
+	if op == "move" {
+		// Recheck expiration and unissued status at the moment of transfer.
+		result, e := p.collection.UpdateMany(r.Context(), merge(query, transferable, rewards.NotExpired(time.Now())), a.transfer(p.filter))
+		err = e
+		if result != nil {
+			moved = result.ModifiedCount
+		}
+	} else {
+		added, err = p.insert(r.Context(), key, codes, a)
+	}
+	if err = a.finish(r.Context(), added, moved, err); err != nil {
+		return nil, err
+	}
+	states := map[string]doc{"issued": status["used"], "expired": status["expired"], "availableHere": p.unused()}
 	if p.interactive {
 		states["transferable"] = transferable
 		states["protected"] = status["protected"]

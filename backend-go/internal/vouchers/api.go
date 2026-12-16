@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"brandbot/internal/periods"
@@ -19,6 +20,7 @@ import (
 
 type doc = bson.M
 type service struct {
+	views    *sync.Map
 	db       *mongo.Database
 	startJob func(context.Context, string, string) (doc, error)
 }
@@ -29,35 +31,42 @@ type failure struct {
 
 func (f failure) Error() string { return f.message }
 func Register(mux *http.ServeMux, db *mongo.Database, startJob ...func(context.Context, string, string) (doc, error)) {
-	s := service{db: db}
+	s := service{db: db, views: &sync.Map{}}
 	if len(startJob) > 0 {
 		s.startJob = startJob[0]
 	}
 	const root = "/api/studio/vouchers/{botId}"
 	const stock = root + "/{kind}/{scope}"
-	mux.HandleFunc("GET "+root, route(s.overview))
-	mux.HandleFunc("GET "+stock, route(s.scoped(s.page)))
-	mux.HandleFunc("POST "+stock, route(s.scoped(s.refill)))
-	mux.HandleFunc("DELETE "+stock, route(s.scoped(s.remove)))
+	mux.HandleFunc("GET "+root, s.route(s.overview))
+	mux.HandleFunc("GET "+stock, s.route(s.scoped(s.page)))
+	mux.HandleFunc("POST "+stock, s.route(s.scoped(s.refill)))
+	mux.HandleFunc("DELETE "+stock, s.route(s.scoped(s.remove)))
 	mux.HandleFunc("GET "+stock+"/export", s.export)
-	mux.HandleFunc("GET /api/quiz-promocodes/{quizId}", route(s.quiz))
-	mux.HandleFunc("DELETE /api/quiz-promocodes/{quizId}", route(s.quiz))
-	mux.HandleFunc("POST /api/upload-promocodes", route(s.upload))
-	mux.HandleFunc("GET /api/available-promocodes/{botId}", route(s.available))
+	mux.HandleFunc("GET "+stock+"/imports", s.route(s.scoped(s.imports)))
+	mux.HandleFunc("PUT "+stock+"/threshold", s.route(s.scoped(s.threshold)))
+	mux.HandleFunc("POST /api/studio/voucher-search", s.route(s.search))
+	mux.HandleFunc("GET /api/quiz-promocodes/{quizId}", s.route(s.quiz))
+	mux.HandleFunc("DELETE /api/quiz-promocodes/{quizId}", s.route(s.quiz))
+	mux.HandleFunc("POST /api/upload-promocodes", s.route(s.upload))
+	mux.HandleFunc("GET /api/available-promocodes/{botId}", s.route(s.available))
 	const loyalty = "/api/loyalty-promocodes/{botId}/{period}"
-	mux.HandleFunc("GET "+loyalty, route(s.loyalty))
-	mux.HandleFunc("POST "+loyalty, route(s.upload))
-	mux.HandleFunc("DELETE "+loyalty, route(s.loyalty))
-	mux.HandleFunc("GET /api/diagnose-duplicate-promocodes/{botId}", route(s.diagnose))
-	mux.HandleFunc("POST /api/cleanup-duplicate-promocodes/{botId}", route(s.cleanup))
-	mux.HandleFunc("POST /api/cleanup-duplicate-promocodes-all", route(s.cleanupAll))
+	mux.HandleFunc("GET "+loyalty, s.route(s.loyalty))
+	mux.HandleFunc("POST "+loyalty, s.route(s.upload))
+	mux.HandleFunc("DELETE "+loyalty, s.route(s.loyalty))
+	mux.HandleFunc("GET /api/diagnose-duplicate-promocodes/{botId}", s.route(s.diagnose))
+	mux.HandleFunc("POST /api/cleanup-duplicate-promocodes/{botId}", s.route(s.cleanup))
+	mux.HandleFunc("POST /api/cleanup-duplicate-promocodes-all", s.route(s.cleanupAll))
 }
 
 type endpoint func(*http.Request) (any, error)
 
-func route(fn endpoint) http.HandlerFunc {
+func (s service) route(fn endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data, err := fn(r)
+		// A transfer may change several bots. Detach any in-flight reads too.
+		if r.Method != http.MethodGet && r.URL.Path != "/api/studio/voucher-search" {
+			s.views.Clear()
+		}
 		if err != nil {
 			respondError(w, err)
 			return
@@ -103,7 +112,7 @@ func (s service) findBot(ctx context.Context, key string, details bool) (doc, er
 	}
 	projection := doc{"_id": 1}
 	if details {
-		projection = doc{"editorState.blocks.id": 1, "editorState.blocks.type": 1, "studioDraft.blocks.id": 1, "studioDraft.blocks.type": 1, "studioDraft.archivedCampaigns": 1}
+		projection = doc{"editorState.studio.blocks.id": 1, "editorState.studio.blocks.type": 1, "editorState.blocks.id": 1, "editorState.blocks.type": 1, "studioDraft.blocks.id": 1, "studioDraft.blocks.type": 1, "studioDraft.archivedCampaigns": 1}
 	}
 	var row doc
 	err := s.db.Collection("bots").FindOne(ctx, doc{"id": key}, options.FindOne().SetProjection(projection)).Decode(&row)

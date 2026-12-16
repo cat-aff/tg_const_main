@@ -48,6 +48,10 @@ type worker struct {
 	cancel             context.CancelFunc
 	done               chan struct{}
 	last               atomic.Int64
+	event              atomic.Int64
+	failures           atomic.Int64
+	lastStatus         atomic.Int64
+	failedAt           atomic.Int64
 }
 type block struct {
 	keyboard.Block
@@ -236,6 +240,20 @@ func (m *Manager) Reload(id string) {
 	m.stop(id)
 	_ = m.start(m.ctx, id)
 }
+func (w *worker) failure(err error) {
+	w.failedAt.Store(time.Now().Unix())
+	w.failures.Add(1)
+	w.lastStatus.Store(int64(telegram.Status(err)))
+}
+func (m *Manager) Snapshot() map[string]doc {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]doc{}
+	for id, w := range m.bots {
+		out[id] = doc{"poll": w.last.Load(), "event": w.event.Load(), "failures": w.failures.Load(), "status": w.lastStatus.Load(), "failedAt": w.failedAt.Load()}
+	}
+	return out
+}
 func (m *Manager) Active() map[string]bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -325,6 +343,9 @@ func (w *worker) poll(ctx context.Context) {
 		var events []json.RawMessage
 		err := w.tg.Call(ctx, w.token, "getUpdates", doc{"offset": offset, "timeout": timeout, "allowed_updates": []string{"message", "callback_query", "my_chat_member"}}, &events)
 		if err != nil {
+			if ctx.Err() == nil {
+				w.failure(err)
+			}
 			if telegram.Status(err) == 401 || telegram.Status(err) == 409 {
 				return
 			}
@@ -369,6 +390,7 @@ func (w *worker) poll(ctx context.Context) {
 			if !event.accept(cutover, me.Username) {
 				continue
 			}
+			w.event.Store(time.Now().Unix())
 			index := uint64(event.sender().ID) % uint64(len(groups))
 			groups[index] = append(groups[index], event)
 		}
@@ -385,6 +407,7 @@ func (w *worker) poll(ctx context.Context) {
 					cancel()
 					if err != nil {
 						if ctx.Err() == nil {
+							w.failure(err)
 							log.Printf("bot %s: retry required for update %d (%T, Telegram status %d)", w.id, event.ID, err, telegram.Status(err))
 						}
 						failed.Store(true)

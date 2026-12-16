@@ -100,7 +100,8 @@ func TestSubscriberScope(t *testing.T) {
 }
 
 // Opt in only within an isolated Mongo container. Never read an application URI.
-func TestMongoAPI(t *testing.T) {
+func disposableDB(t *testing.T) *mongo.Database {
+	t.Helper()
 	if os.Getenv("METRICS_DISPOSABLE_MONGO") != "1" {
 		t.Skip("requires disposable local MongoDB")
 	}
@@ -109,9 +110,15 @@ func TestMongoAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Disconnect(ctx)
+	t.Cleanup(func() { _ = client.Disconnect(ctx) })
 	db := client.Database("metrics_test_" + bson.NewObjectID().Hex())
-	defer db.Drop(ctx)
+	t.Cleanup(func() { _ = db.Drop(ctx) })
+	return db
+}
+
+func TestMongoAPI(t *testing.T) {
+	ctx := t.Context()
+	db := disposableDB(t)
 	stamp := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
 	for name, rows := range map[string][]doc{
 		"bots":                {{"id": "b", "studioDraft": doc{"archivedCampaigns": doc{"42": doc{"block": doc{"id": "42", "title": "Archived", "type": "quiz"}}}}}},

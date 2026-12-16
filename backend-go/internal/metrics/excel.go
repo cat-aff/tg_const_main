@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/http"
@@ -68,9 +69,15 @@ func (s *service) exportStatistics(r *http.Request) (any, error) {
 		return nil, err
 	}
 	bot := r.PathValue("botId")
-	report, err := s.legacyTotals(r.Context(), bot, d, false, true)
+	if s.queue != nil {
+		return s.awaitExport(r.Context(), bot, d)
+	}
+	return s.statisticsFile(r.Context(), bot, d)
+}
+func (s *service) statisticsFile(ctx context.Context, bot string, d interval) (file, error) {
+	report, err := s.legacyTotals(ctx, bot, d, false, true)
 	if err != nil {
-		return nil, err
+		return file{}, err
 	}
 	name := fmt.Sprintf("statistics_%s_%s.xlsx", bot, time.Now().UTC().Format(time.DateOnly))
 	return report.workbook(name)

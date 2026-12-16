@@ -37,7 +37,14 @@ func (s *Service) registerJobs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/loyalty-check/{botId}", s.latest)
 	mux.HandleFunc("POST /api/loyalty-check/{botId}/cancel", s.latest)
 	mux.HandleFunc("GET /api/loyalty-auto-progress/{botId}", func(w http.ResponseWriter, r *http.Request) {
-		p, _ := s.auto.Load(r.PathValue("botId"))
+		id := r.PathValue("botId")
+		p, _ := s.auto.Load(id)
+		if s.external {
+			var state struct{ Progress rewards.SweepProgress }
+			if s.db.Collection("sweepStatus").FindOne(r.Context(), bson.M{"_id": id, "until": bson.M{"$gt": time.Now()}}).Decode(&state) == nil {
+				p = state.Progress
+			}
+		}
 		web.JSON(w, 200, bson.M{"progress": p})
 	})
 	mux.HandleFunc("POST /api/force-give-loyalty-rewards/{botId}/{userId}", s.checkOne)
@@ -92,7 +99,7 @@ func (s *Service) checkOne(w http.ResponseWriter, r *http.Request) {
 
 // Recover only at standalone server startup, before accepting requests.
 func (s *Service) Recover(ctx context.Context) error {
-	_, err := s.jobs().UpdateMany(ctx, bson.M{"status": "running"}, bson.M{"$set": bson.M{"status": "interrupted", "finishedAt": time.Now(), "error": "Проверка прервана перезапуском сервера. Можно запустить повторно."}})
+	_, err := s.jobs().UpdateMany(ctx, bson.M{"status": "running", "upper": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"status": "interrupted", "finishedAt": time.Now(), "error": "Проверка прервана перезапуском сервера. Можно запустить повторно."}})
 	return err
 }
 func (s *Service) Start(ctx context.Context, bot, period string) (bson.M, error) {
@@ -129,7 +136,7 @@ func (s *Service) Start(ctx context.Context, bot, period string) (bson.M, error)
 		return nil, err
 	}
 	id := bson.NewObjectID()
-	job := bson.M{"_id": id, "createdAt": time.Now(), "botId": bot, "status": "running", "total": total, "checked": 0, "processed": 0, "issued": 0, "alreadyIssued": 0, "noStock": 0, "errorCount": 0, "skipped": bson.M{}, "cancelRequested": false}
+	job := bson.M{"_id": id, "upper": upper.ID, "createdAt": time.Now(), "botId": bot, "status": "running", "total": total, "checked": 0, "processed": 0, "issued": 0, "alreadyIssued": 0, "noStock": 0, "errorCount": 0, "skipped": bson.M{}, "cancelRequested": false}
 	if period != "" {
 		job["period"] = period
 	}
@@ -139,31 +146,47 @@ func (s *Service) Start(ctx context.Context, bot, period string) (bson.M, error)
 	} else if err != nil {
 		return nil, err
 	}
-	s.manual.Go(func() { s.execute(id, bot, period, upper.ID) })
+	if !s.external {
+		s.manual.Go(func() { s.executePage(s.ctx, manualJob{ID: id, Bot: bot, Period: period, Upper: upper.ID}) })
+	}
 	return job, nil
 }
 
 // Wait is called after the HTTP server has drained all job submissions.
 func (s *Service) Wait() { s.manual.Wait() }
 
-func (s *Service) execute(id bson.ObjectID, bot, period string, upper bson.ObjectID) {
-	ctx := s.ctx
-	match := bson.M{"_id": id, "status": "running"}
+func (s *Service) executePage(ctx context.Context, job manualJob) {
+	cursor, upper := job.Cursor, job.Upper
+	match := bson.M{"_id": job.ID, "status": "running"}
+	leased := !job.Owner.IsZero()
+	if leased {
+		match["owner"] = job.Owner
+		if cursor.IsZero() {
+			match["cursor"] = bson.M{"$exists": false}
+		} else {
+			match["cursor"] = cursor
+		}
+	}
+	processed := 0
 	finish := bson.M{"status": "failed", "error": "Ошибка проверки/выдачи"}
 	defer func() {
-		if ctx.Err() != nil && finish["status"] == "failed" {
-			finish = bson.M{"status": "interrupted", "error": "Проверка прервана перезапуском сервера. Можно запустить повторно."}
+		update := bson.M{"$unset": bson.M{"owner": 1, "lease": 1}}
+		if finish != nil && !(ctx.Err() != nil && finish["status"] == "failed") {
+			finish["finishedAt"] = time.Now()
+			update["$set"] = finish
 		}
-		finish["finishedAt"] = time.Now()
-		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = s.jobs().UpdateOne(c, match, bson.M{"$set": finish})
+		c, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_, _ = s.jobs().UpdateOne(c, match, update)
 	}()
+	const stopped = "Три последовательные ошибки. Проверка остановлена, повторите позже."
+	if job.Consecutive >= 3 {
+		finish["error"] = stopped
+		return
+	}
 	users := s.db.Collection("users")
-	var cursor bson.ObjectID
-	consecutive := 0
 	for !upper.IsZero() {
-		cur, err := users.Find(ctx, bson.M{"botId": bot, "_id": bson.M{"$gt": cursor, "$lte": upper}}, options.Find().SetSort(bson.M{"_id": 1}).SetLimit(5))
+		cur, err := users.Find(ctx, bson.M{"botId": job.Bot, "_id": bson.M{"$gt": cursor, "$lte": upper}}, options.Find().SetSort(bson.M{"_id": 1}).SetLimit(5))
 		if err != nil {
 			return
 		}
@@ -188,8 +211,8 @@ func (s *Service) execute(id bson.ObjectID, bot, period string, upper bson.Objec
 				finish = bson.M{"status": "cancelled"}
 				return
 			}
-			req := rewards.Check{BotID: bot, Selected: period, User: row.User}
-			err = s.db.Collection("loyaltyconfigs").FindOne(ctx, bson.M{"botId": bot}).Decode(&req.Config)
+			req := rewards.Check{BotID: job.Bot, Selected: job.Period, User: row.User}
+			err = s.db.Collection("loyaltyconfigs").FindOne(ctx, bson.M{"botId": job.Bot}).Decode(&req.Config)
 			if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 				return
 			}
@@ -199,13 +222,13 @@ func (s *Service) execute(id bson.ObjectID, bot, period string, upper bson.Objec
 			}
 			result, err := s.store.Check(ctx, req, s.member)
 			inc := bson.M{"checked": 1, "issued": result.Issued, "alreadyIssued": result.AlreadyIssued, "noStock": result.NoStock}
-			set := bson.M{"currentUser": row.User.ID}
+			set := bson.M{"currentUser": row.User.ID, "cursor": row.ID}
 			if err != nil || result.Errors > 0 {
-				consecutive++
+				job.Consecutive++
 				inc["errorCount"] = max(1, result.Errors)
 				set["error"] = "Ошибка проверки/выдачи"
 			} else {
-				consecutive = 0
+				job.Consecutive = 0
 			}
 			if err == nil {
 				if result.Status == "processed" {
@@ -214,14 +237,28 @@ func (s *Service) execute(id bson.ObjectID, bot, period string, upper bson.Objec
 					inc["skipped."+result.Status] = 1
 				}
 			}
-			if _, err = s.jobs().UpdateOne(ctx, match, bson.M{"$set": set, "$inc": inc}); err != nil {
+			set["consecutive"] = job.Consecutive
+			if leased {
+				set["lease"] = time.Now().Add(manualLease)
+			}
+			saved, saveErr := s.jobs().UpdateOne(ctx, match, bson.M{"$set": set, "$inc": inc})
+			if saveErr != nil || saved.MatchedCount != 1 {
+				finish = nil
 				return
 			}
-			if consecutive >= 3 {
-				finish["error"] = "Три последовательные ошибки. Проверка остановлена, повторите позже."
+			if leased {
+				match["cursor"] = row.ID
+			}
+			if job.Consecutive >= 3 {
+				finish["error"] = stopped
 				return
 			}
 			cursor = row.ID
+			processed++
+			if leased && processed >= 50 {
+				finish = nil
+				return
+			}
 		}
 	}
 	finish = bson.M{"status": "completed"}
@@ -233,16 +270,43 @@ func (s *Service) Sweep(ctx context.Context, id string) {
 	defer ticker.Stop()
 	defer s.auto.Delete(id)
 	for ctx.Err() == nil {
-		batch, cancel := context.WithTimeout(ctx, 25*time.Second)
-		p, err := s.scheduler.RunBatch(batch, id, 50)
-		cancel()
-		if err == nil {
-			s.auto.Store(id, p)
-		}
+		s.sweepBatch(ctx, id)
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// Recheck the live poller for each batch. RunAuto's discovery timer may
+// still have this bot in its local list just after a shutdown or handoff.
+func (s *Service) sweepBatch(ctx context.Context, id string) {
+	var signal struct {
+		Owner bson.ObjectID
+		Until time.Time
+	}
+	status := s.db.Collection("sweepStatus")
+	deadline := time.Now().Add(25 * time.Second)
+	if s.external {
+		active := bson.M{"_id": id, "until": bson.M{"$gt": time.Now()}}
+		if err := status.FindOne(ctx, active).Decode(&signal); err != nil || signal.Owner.IsZero() {
+			return
+		}
+		if signal.Until.Before(deadline) {
+			deadline = signal.Until
+		}
+	}
+	batch, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	p, err := s.scheduler.RunBatch(batch, id, 50)
+	if err != nil {
+		return
+	}
+	if !s.external {
+		s.auto.Store(id, p)
+		return
+	}
+	current := bson.M{"_id": id, "owner": signal.Owner, "until": bson.M{"$gt": time.Now()}}
+	_, _ = status.UpdateOne(batch, current, bson.M{"$set": bson.M{"progress": p}})
 }

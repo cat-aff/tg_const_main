@@ -21,23 +21,26 @@ import (
 	"brandbot/internal/adminauth"
 	"brandbot/internal/approver"
 	"brandbot/internal/bots"
+	"brandbot/internal/crm"
 	"brandbot/internal/giveaways"
 	"brandbot/internal/loyalty"
 	"brandbot/internal/media"
 	"brandbot/internal/metrics"
+	"brandbot/internal/operations"
 	"brandbot/internal/polling"
 	"brandbot/internal/rewards"
 	"brandbot/internal/schema"
 	"brandbot/internal/studio"
 	"brandbot/internal/telegram"
 	"brandbot/internal/vouchers"
+	"brandbot/internal/work"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type config struct {
-	secret, uploads, backups   string
-	secure, telegram, approver bool
+	secret, uploads, backups             string
+	secure, telegram, approver, external bool
 }
 
 func env(key, def string) string {
@@ -52,6 +55,8 @@ type application struct {
 	auth       *adminauth.Service
 	loyalty    *loyalty.Service
 	background []func()
+	worker     []func(context.Context)
+	ensure     []func(context.Context) error
 }
 
 func routes(ctx context.Context, db *mongo.Database, store *rewards.Store, c config) *application {
@@ -62,15 +67,32 @@ func routes(ctx context.Context, db *mongo.Database, store *rewards.Store, c con
 	runtime := polling.New(ctx, db, gateway, store)
 	jobs := loyalty.Register(ctx, mux, db, gateway, store)
 	runtime.Loyalty = jobs.Info
-	runtime.Sweep = jobs.Sweep
+	jobs.External()
+	runtime.Sweep = jobs.Signal
+	queue := work.New(db)
+	messages := crm.Register(mux, db, gateway)
+	monitor := operations.Register(mux, db, c.uploads, runtime.Snapshot)
 	bots.Register(mux, db, runtime, c.backups)
-	media.Register(mux, c.uploads)
+	media.RegisterWithQueue(mux, c.uploads, queue)
 	refs := approver.Register(mux, db, c.secret, c.approver)
 	studio.Register(mux, db, c.uploads, runtime.Reload, refs.Prepare)
 	vouchers.Register(mux, db, jobs.Start)
-	giveaways.Register(mux, db, c.uploads, gateway)
-	refresh := metrics.Register(mux, db)
-	return &application{mux: mux, auth: auth, loyalty: jobs, background: []func(){runtime.Run, func() { refs.Run(ctx) }, func() { refresh(ctx) }}}
+	giveaways.RegisterWithQueue(mux, db, c.uploads, gateway, queue)
+	refresh := metrics.RegisterWithQueue(mux, db, queue, c.uploads)
+	return &application{mux: mux, auth: auth, loyalty: jobs,
+		background: []func(){runtime.Run, func() { monitor.Watch(ctx) }},
+		worker:     []func(context.Context){refs.Run, refresh, messages.Run, queue.Run, jobs.RunManual, jobs.RunAuto, monitor.Run},
+		ensure:     []func(context.Context) error{auth.EnsureIndexes, queue.Ensure, messages.EnsureIndexes, monitor.Ensure, func(ctx context.Context) error { return vouchers.EnsureIndexes(ctx, db) }},
+	}
+}
+func (a *application) runWorker(ctx context.Context, db *mongo.Database) error {
+	return work.Lead(ctx, db, func(child context.Context) {
+		var wg sync.WaitGroup
+		for _, task := range a.worker {
+			wg.Go(func() { task(child) })
+		}
+		wg.Wait()
+	})
 }
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,7 +102,14 @@ func run() error {
 	if err != nil || parsed.Path == "" || parsed.Path == "/" {
 		return errors.New("MONGO_URI must contain a database name")
 	}
-	c := config{secret: os.Getenv("AUTH_SESSION_SECRET"), uploads: env("UPLOADS_DIR", "uploads"), backups: env("BACKUPS_DIR", "backups"),
+	mode := "api"
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+	if mode != "api" && mode != "worker" && mode != "migrate" {
+		return errors.New("invalid server command")
+	}
+	c := config{external: os.Getenv("BRANDBOT_WORKER") == "external", secret: os.Getenv("AUTH_SESSION_SECRET"), uploads: env("UPLOADS_DIR", "uploads"), backups: env("BACKUPS_DIR", "backups"),
 		secure: os.Getenv("NODE_ENV") == "production", telegram: os.Getenv("BRANDBOT_TELEGRAM") == "enabled", approver: os.Getenv("BRANDBOT_APPROVER") == "enabled"}
 	if len(c.secret) < 32 {
 		return errors.New("AUTH_SESSION_SECRET must have at least 32 characters")
@@ -100,11 +129,6 @@ func run() error {
 	}
 	defer client.Disconnect(context.Background())
 	db := client.Database(strings.TrimPrefix(parsed.Path, "/"))
-	listener, err := net.Listen("tcp", net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "3001")))
-	if err != nil {
-		return errors.New("cannot bind API port")
-	}
-	defer listener.Close()
 	if err = os.MkdirAll(c.uploads, 0750); err != nil {
 		return err
 	}
@@ -116,11 +140,32 @@ func run() error {
 		return errors.New("reward index check failed")
 	}
 	app := routes(ctx, db, store, c)
-	if err = app.auth.EnsureIndexes(ctx); err != nil {
-		return errors.New("cannot initialize admin configuration or indexes")
+	for _, ensure := range app.ensure {
+		if err = ensure(ctx); err != nil {
+			return fmt.Errorf("cannot initialize server indexes (%T)", err)
+		}
 	}
+	if mode == "migrate" {
+		return nil
+	}
+	if mode == "worker" {
+		return app.runWorker(ctx, db)
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "3001")))
+	if err != nil {
+		return errors.New("cannot bind API port")
+	}
+	defer listener.Close()
 	if err = app.loyalty.Recover(ctx); err != nil {
 		return errors.New("cannot recover loyalty jobs")
+	}
+	if !c.external {
+		app.background = append(app.background, func() {
+			if err := app.runWorker(ctx, db); err != nil {
+				log.Print("embedded worker stopped")
+				stop()
+			}
+		})
 	}
 	server := http.Server{Handler: app.auth.Middleware(app.mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 2 * time.Minute, WriteTimeout: 6 * time.Minute, IdleTimeout: 60 * time.Second}
 	var bg sync.WaitGroup

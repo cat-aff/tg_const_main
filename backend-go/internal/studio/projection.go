@@ -331,7 +331,7 @@ func InteractiveBlock(bot doc, key string) doc {
 	if block := obj(obj(obj(draft["archivedCampaigns"])[key])["block"]); block != nil {
 		return block
 	}
-	for _, data := range []doc{draft, obj(bot["editorState"])} {
+	for _, data := range []doc{draft, obj(obj(bot["editorState"])["studio"]), obj(bot["editorState"])} {
 		for _, v := range list(data["blocks"]) {
 			b := obj(v)
 			if web.String(b["id"]) == key {

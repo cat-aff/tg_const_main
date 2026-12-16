@@ -12,6 +12,7 @@ import (
 	"brandbot/internal/keyboard"
 	"brandbot/internal/studio"
 	"brandbot/internal/web"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
@@ -21,6 +22,23 @@ const maxStale = 24 * time.Hour
 
 var keyPattern32 = regexp.MustCompile("^[a-f0-9]{32}$")
 var botPattern = regexp.MustCompile("^[A-Za-z0-9_.-]{1,128}$")
+
+// CachedReferenceState checks only stored routes. Never fetch arbitrary URLs
+// entered by editors or contact the provider during the inventory scan.
+func CachedReferenceState(row doc) string {
+	if web.String(row["url"]) == "" {
+		return "missing"
+	}
+	checked, ok := row["checkedAt"].(bson.DateTime)
+	if !ok || time.Since(checked.Time()) >= maxStale {
+		return "expired"
+	}
+	if time.Since(checked.Time()) > 3*refresh {
+		return "stale"
+	}
+	return ""
+}
+func RouteKey(row doc) string { return ref(row).key() }
 
 type binding struct{ Chat, ID string }
 

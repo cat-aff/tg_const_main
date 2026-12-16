@@ -48,6 +48,7 @@ func (p pool) spreadsheet(ctx context.Context, file *excelize.File) error {
 	if p.interactive {
 		header = append(header, "Выдавался ранее")
 	}
+	header = append(header, "Действует до (UTC)", "Время выдачи (UTC)")
 	if err = stream.SetRow("A1", header); err != nil {
 		return err
 	}
@@ -59,6 +60,13 @@ func (p pool) spreadsheet(ctx context.Context, file *excelize.File) error {
 		values := []any{row["code"], row["activated"] == true, owner(row)}
 		if p.interactive {
 			values = append(values, protected(row))
+		}
+		for _, k := range []string{"expiresAt", "activatedAt"} {
+			when := ""
+			if stamp := date(row[k]); !stamp.IsZero() {
+				when = stamp.UTC().Format(time.RFC3339)
+			}
+			values = append(values, when)
 		}
 		if err = stream.SetRow("A"+strconv.Itoa(line), values); err != nil {
 			return err

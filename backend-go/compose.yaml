@@ -1,12 +1,29 @@
 # Use together with the existing docker-compose.yml. Replaces the backend
 # in the same service slot. Never run two pollers on the same tokens.
 services:
-  backend:
+  backend: &server
     build:
       context: .
       dockerfile: backend-go/Dockerfile
     stop_grace_period: 60s
     environment:
+      BRANDBOT_WORKER: external
       BRANDBOT_TELEGRAM_CUTOVER_UNIX: ${BRANDBOT_TELEGRAM_CUTOVER_UNIX:-}
       BRANDBOT_TELEGRAM: ${BRANDBOT_TELEGRAM:-disabled}
       BRANDBOT_APPROVER: ${BRANDBOT_APPROVER:-disabled}
+  worker:
+    <<: *server
+    extends:
+      file: docker-compose.yml
+      service: backend
+    command: ["brandbot", "worker"]
+    healthcheck:
+      disable: true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M

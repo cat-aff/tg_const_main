@@ -1,0 +1,14 @@
+.stock-controls, .voucher-control, .stock-count {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.stock-controls {
+  gap: 16px 28px;
+  padding: 16px 20px;
+  background: var(--surface-soft, #f7f9fd);
+}
+.voucher-control .field { flex: 1; min-width: 170px; }
+.stock-count { gap: 6px; justify-content: flex-end; }
+.stock-count .status { font-size: 11px; }
