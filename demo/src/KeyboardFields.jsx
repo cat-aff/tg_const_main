@@ -4,7 +4,7 @@ import { uid } from './data.js';
 import { loyaltyTarget } from './domain.js';
 import { archivedCampaign } from './campaign-archive.js';
 import { t } from './i18n.js';
-import { availableActions, buttonAction, buttonActions, buttonPlacement, buttonStyles, chatTypes, keyboardColumns, keyboardLabels } from './telegram-keyboard.js';
+import { availableActions, buttonAction, buttonActions, buttonPlacement, buttonProblem, buttonStyles, chatTypes, keyboardColumns, keyboardLabels } from './telegram-keyboard.js';
 import { Button, Field, IconButton } from './ui';
 import { productionStudio } from './workspace-mode';
 import ReferralFields from './ReferralFields';
@@ -32,7 +32,7 @@ export function ScenarioTargetOptions({ blocks, bot, source, value }) {
   </>;
 }
 
-function ButtonFields({ block, button, index, blocks, bot, update, remove, move, open, toggle, labelInput }) {
+function ButtonFields({ block, button, index, blocks, bot, update, remove, move, open, toggle, labelInput, problem }) {
   const action = buttonAction(button);
   const placement = buttonPlacement(button, block);
   const supportedActions = availableActions(placement);
@@ -56,10 +56,11 @@ function ButtonFields({ block, button, index, blocks, bot, update, remove, move,
     update(patch);
   }
 
-  return <details className="keyboard-button-editor" open={open}>
+  return <details className="keyboard-button-editor" data-invalid={problem ? 'true' : undefined} open={open}>
     <summary onClick={event => { event.preventDefault(); toggle(); }}>
       <span className="keyboard-style-swatch" data-button-style={button.style || undefined} aria-hidden="true" />
       <span>{button.label || t('Кнопка без назви')}<small>{placement === 'inline' ? 'Inline' : 'Reply'} · {t(buttonActions[action])}</small></span>
+      {problem && <strong className="keyboard-problem">{t(problem)}</strong>}
     </summary>
     <fieldset className="question keyboard-button-fields">
       <legend>{t('Кнопка')} {index + 1}</legend>
@@ -132,11 +133,22 @@ function ButtonFields({ block, button, index, blocks, bot, update, remove, move,
   </details>;
 }
 
-export default function KeyboardFields({ block, blocks, bot, update }) {
+export default function KeyboardFields({ block, blocks, bot, update, destinations, buttonError }) {
   const reply = block.replyKeyboard || {};
   const [expanded, setExpanded] = useState('');
   const labelInput = useRef(null);
   const added = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!buttonError?.buttonId) return;
+    setExpanded(buttonError.buttonId);
+    const frame = requestAnimationFrame(() => {
+      const panel = labelInput.current?.closest('details');
+      panel?.scrollIntoView({ block: 'start' });
+      panel?.querySelector('summary')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [buttonError]);
 
   useLayoutEffect(() => {
     if (!added.current) return;
@@ -164,6 +176,7 @@ export default function KeyboardFields({ block, blocks, bot, update }) {
       <Button icon={Plus} onClick={() => add('reply')}>{t('Додати Reply')}</Button>
     </div>
     {block.buttons.map((button, index) => <ButtonFields key={button.id} block={block} button={button} index={index} blocks={blocks} bot={bot}
+      problem={destinations.has(block.id) && !archivedCampaign(bot, button.target) && buttonProblem(button, destinations)}
       open={expanded === button.id} labelInput={expanded === button.id ? labelInput : null}
       toggle={() => setExpanded(expanded === button.id ? '' : button.id)}
       update={patch => update({ buttons: block.buttons.map(value => value === button ? { ...value, ...patch } : value) })}

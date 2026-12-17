@@ -63,19 +63,33 @@ export function buttonUrl(button) {
   } catch { return ''; }
 }
 
-export function buttonIsConfigured(button, destinations) {
-  if (!button.label?.trim() || !Object.hasOwn(buttonStyles, button.style || '')) return false;
-  if (button.icon_custom_emoji_id && !/^\d+$/.test(button.icon_custom_emoji_id)) return false;
+export function buttonProblem(button, destinations) {
+  if (!button.label?.trim()) return 'Введіть текст кнопки.';
+  if (!Object.hasOwn(buttonStyles, button.style || '')) return 'Оберіть колір кнопки.';
+  if (button.icon_custom_emoji_id && !/^\d+$/.test(button.icon_custom_emoji_id)) return 'ID емодзі має містити лише цифри.';
   switch (buttonAction(button)) {
-    case 'transition': return destinations.has(button.target);
+    case 'transition': return destinations.has(button.target) ? '' : 'Оберіть блок для переходу або видаліть зайву кнопку.';
     case 'url':
     case 'web_app':
-    case 'login_url': return Boolean(buttonUrl(button));
-    case 'copy_text': return Boolean(button.value) && [...button.value].length <= 256;
-    case 'switch_inline_query_chosen_chat': return Object.keys(chatTypes).some(key => button.chatTypes?.[key]);
+    case 'login_url': return buttonUrl(button) ? '' : 'Перевірте посилання кнопки.';
+    case 'copy_text': return button.value && [...button.value].length <= 256 ? '' : 'Введіть від 1 до 256 символів для копіювання.';
+    case 'switch_inline_query_chosen_chat': return Object.keys(chatTypes).some(key => button.chatTypes?.[key]) ? '' : 'Оберіть хоча б один тип чату.';
     case 'switch_inline_query_current_chat':
     case 'switch_inline_query':
-    case 'disabled': return true;
-    default: return false;
+    case 'disabled': return '';
+    default: return 'Оберіть тип кнопки.';
+  }
+}
+
+export function buttonIsConfigured(button, destinations) {
+  return !buttonProblem(button, destinations);
+}
+
+export function firstButtonProblem(blocks, destinations) {
+  for (const block of blocks) {
+    for (const button of block.buttons) {
+      const reason = buttonProblem(button, destinations);
+      if (reason) return { block, button, reason };
+    }
   }
 }

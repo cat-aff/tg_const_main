@@ -1,4 +1,11 @@
 export default {
+  "Оберіть колір кнопки.": "Choose a button color.",
+  "ID емодзі має містити лише цифри.": "Use only digits for the emoji ID.",
+  "Оберіть блок для переходу або видаліть зайву кнопку.": "Choose a destination block or remove the unused button.",
+  "Перевірте посилання кнопки.": "Check the button link.",
+  "Введіть від 1 до 256 символів для копіювання.": "Enter 1 to 256 characters to copy.",
+  "Оберіть хоча б один тип чату.": "Choose at least one chat type.",
+  "Оберіть тип кнопки.": "Choose a button type.",
   "Автопоказ вимкнено": "Auto display off",
   "Авто · немає зв’язку": "Auto · offline",
   "Авто · лише тест": "Auto · test only",

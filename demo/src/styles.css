@@ -552,6 +552,8 @@ dialog::backdrop { background: #111d38a0; backdrop-filter: blur(3px); overflow: 
 .message-format-preview a { color: var(--primary); text-decoration: underline; }
 .keyboard-editor-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .keyboard-button-editor { min-width: 0; border: 1px solid #e0e9fa; border-radius: 9px; }
+.keyboard-button-editor[data-invalid] { border-color: #dc6471; background: #fff7f7; scroll-margin-top: 82px; }
+.keyboard-button-editor .keyboard-problem { display: block; margin: 5px 0 0 18px; color: #a22237; font-size: 12px; font-weight: 600; }
 .keyboard-button-editor > summary { cursor: pointer; padding: 7px 8px; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 .keyboard-button-editor > summary small { display: block; padding-inline-start: 30px; font-weight: 400; color: var(--muted); }
 .keyboard-button-editor > summary .keyboard-style-swatch { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin: 0 5px 1px 2px; }

@@ -11,7 +11,7 @@ import QuestionFields from './QuestionFields';
 import MessageField, { RenderMessage } from './MessageField';
 import KeyboardFields, { ScenarioTargetOptions } from './KeyboardFields';
 import { ChatButton, ChatKeyboard } from './ChatKeyboard';
-import { buttonAction, buttonPlacement, keyboardColumns } from './telegram-keyboard.js';
+import { buttonAction, buttonPlacement, firstButtonProblem, keyboardColumns } from './telegram-keyboard.js';
 import { messagePlainText } from './message-format.js';
 import { resultMessage } from './bot-copy.js';
 import { requestFlowWork } from './flow-worker-client';
@@ -32,7 +32,7 @@ function InspectorSection({ title, tone, children }) {
   </section>;
 }
 
-function BlockInspector({ block, blocks, bot, update, archive, remove, notify, close, resultsHref, mode, publishable }) {
+function BlockInspector({ block, blocks, bot, update, archive, remove, notify, close, resultsHref, mode, publishable, destinations, buttonError }) {
   return <>
     <div className="inspector-heading">
       <div>{block && <span className="eyebrow">{t(blockTypes[block.type])}</span>}<h2>{t("Редагування блоку")}</h2></div>
@@ -73,7 +73,7 @@ function BlockInspector({ block, blocks, bot, update, archive, remove, notify, c
         <label className="checkbox"><input type="checkbox" checked={block.returnToStart} onChange={e => update({ returnToStart: e.target.checked })} /> {t("Показати кнопку повернення на старт")}</label>
       </InspectorSection>}
       <InspectorSection title="Кнопки та переходи" tone="buttons">
-        <KeyboardFields key={block.id} block={block} blocks={blocks} bot={bot} update={update} />
+        <KeyboardFields key={block.id} {...{ block, blocks, bot, update, destinations, buttonError }} />
       </InspectorSection>
     </div>}
   </>;
@@ -263,6 +263,7 @@ export default function Builder({
   const publishedBlocks = useMemo(() => legacyDirectIds ? published : activeScenario(published ?? [], archive),
     [published, archive, legacyDirectIds]);
   const publishable = useMemo(() => reachableScenario(blocks, bot?.handle), [blocks, bot?.handle]);
+  const destinations = useMemo(() => new Set(publishable.map(block => block.id)).add(loyaltyTarget), [publishable]);
   const runtime = usePromoStatus(bot?.id, bot?.revision);
   const modes = useMemo(() => new Map(blocks.filter(b => b.type === 'message')
     .map(b => [b.id, promoMode(b, publishedBlocks, runtime)])), [blocks, publishedBlocks, runtime]);
@@ -312,12 +313,24 @@ export default function Builder({
   const selectedBlock = draft.find(block => block.id === selectedNode?.id);
   const chosen = bulkIds ? blocks.filter(block => bulkIds.has(block.id) && canArchiveBlock(block)) : [];
 
+  function showProblem(blockId, buttonId) {
+    setSelected(blockId);
+    setInspectorOpen(true);
+    setPublicationError(previous => ({ blockId, buttonId, attempt: (previous?.attempt ?? 0) + 1 }));
+  }
+
   async function publishDraft() {
+    const issue = firstButtonProblem(publishable, destinations);
+    if (issue) {
+      const { block, button, reason } = issue;
+      showProblem(block.id, button.id);
+      notify([block.title, button.label?.trim() || t('Кнопка без назви'), t(reason)].join(' · '));
+      return;
+    }
     for (const block of publishable) {
       const warning = promoWarning(promoIssue(block, publishable));
       if (warning) {
-        setSelected(block.id);
-        setInspectorOpen(true);
+        showProblem(block.id);
         notify(warning);
         return;
       }
@@ -327,8 +340,7 @@ export default function Builder({
       setPublicationError(null);
       return;
     }
-    setSelected(blockId);
-    setPublicationError(previous => ({ blockId, attempt: (previous?.attempt ?? 0) + 1 }));
+    showProblem(blockId);
   }
 
   function archiveSelected(closeInspector) {
@@ -389,6 +401,7 @@ export default function Builder({
   };
 
   function edit(id, patch) {
+    if (patch.buttons && publicationError?.blockId === id) setPublicationError(null);
     update(bot.id, current => ({ blocks: current.blocks.map(block => block.id === id ? { ...block, ...patch } : block) }));
   }
   function withLayout(nodes, layout) {
@@ -466,6 +479,7 @@ export default function Builder({
       inspectorOpen={inspectorOpen} setInspectorOpen={setInspectorOpen}
       renderInspector={close => <BlockInspector block={selectedBlock} blocks={blocks} bot={bot} update={patch => edit(selectedBlock.id, patch)}
         mode={modes.get(selectedBlock?.id)} publishable={publishable}
+        destinations={destinations} buttonError={publicationError?.blockId === selectedBlock?.id ? publicationError : null}
         archive={() => archiveSelected(close)} remove={() => setDeleteRequest({ blocks: [selectedBlock], bulk: false })}
         notify={notify} close={close} resultsHref={resultsHref} />} />
     {archiveOpen && <BlockArchive bot={bot} close={() => setArchiveOpen(false)} restore={restoreArchived} resultsHref={resultsHref} />}
