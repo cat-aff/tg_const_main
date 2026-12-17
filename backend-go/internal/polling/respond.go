@@ -172,7 +172,7 @@ func (w *worker) respond(ctx context.Context, e scenario.Event, d *scenario.Deli
 	if err != nil {
 		return err
 	}
-	if step.Kind == "block" && e.UserID == e.ChatID && w.promos.Matches(string(b.ID), b.Type, b.DailyPromo) {
+	if step.Kind == "block" && e.UserID == e.ChatID && w.promoPage(string(b.ID), b) {
 		page := w.promos.Page(e.UserID, func() bool {
 			return w.db.Collection("users").FindOne(ctx, doc{"botId": w.id, "userId": e.UserID, "isSubscribed": true}, options.FindOne().SetProjection(doc{"_id": 1})).Err() == nil
 		})

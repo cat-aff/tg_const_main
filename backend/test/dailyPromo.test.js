@@ -25,6 +25,10 @@ test('only message blocks persist the flag and use native video by Telegram file
   assert.equal(state.studio.blocks[0].dailyPromo, undefined);
   assert.equal(state.studio.blocks[1].dailyPromo, true);
   assert.equal(state.studio.blocks[1].promoChatId, "-111");
+  const manual = readDraft({ blocks: [draft.blocks[0], { ...draft.blocks[1], promoManual: true }] });
+  assert.equal(manual.blocks[1].promoManual, true);
+  assert.equal(manual.blocks[1].dailyPromo, undefined);
+  assert.equal(manual.blocks[1].promoChatId, '-111');
   let video;
   await sendTelegramMessage({ replyWithVideo(id, options) { video = { id, options }; } }, 'Promo',
     [{ telegramId: 'native_video', kind: 'video' }], { keyboard: [], inlineKeyboard: [] });

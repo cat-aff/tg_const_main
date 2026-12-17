@@ -27,6 +27,29 @@ import (
 )
 
 type doc = bson.M
+
+// PromoStatus is based on the running worker, not a potentially newer draft.
+func (m *Manager) PromoStatus(id string) map[string]any {
+	m.mu.Lock()
+	w := m.bots[id]
+	m.mu.Unlock()
+	if w == nil {
+		return map[string]any{"state": "stopped"}
+	}
+	select {
+	case <-w.done:
+		return map[string]any{"state": "stopped"}
+	default:
+	}
+	blocks := []string{}
+	for key, b := range w.blocks {
+		if w.promoPage(key, b) {
+			blocks = append(blocks, key)
+		}
+	}
+	return map[string]any{"revision": w.revision, "blocks": blocks, "state": w.promos.PageStatus()}
+}
+
 type Manager struct {
 	PromoReview promo.Review
 	ctx         context.Context
@@ -58,6 +81,7 @@ type worker struct {
 }
 type block struct {
 	DailyPromo  bool
+	PromoManual bool
 	PromoChatID string
 	keyboard.Block
 	Type, Command, Title, Name, Description                                                                   string
@@ -95,6 +119,10 @@ func (m *Manager) identity(ctx context.Context, token string) (person, error) {
 }
 
 var command = regexp.MustCompile("^[a-z0-9_]{1,32}$")
+
+func (w *worker) promoPage(id string, b *block) bool {
+	return !b.PromoManual && w.promos.Matches(id, b.Type, b.DailyPromo)
+}
 
 func (w *worker) compile(state doc) error {
 	var err error
@@ -203,7 +231,7 @@ func (m *Manager) start(ctx context.Context, id string) error {
 	if m.PromoReview != nil {
 		var chat, block string
 		for key, b := range w.blocks {
-			if b.Type == "message" && b.DailyPromo && b.PromoChatID != "" {
+			if b.Type == "message" && !b.PromoManual && b.DailyPromo && b.PromoChatID != "" {
 				if chat != "" {
 					chat, block = "", ""
 					break
@@ -381,7 +409,7 @@ func (w *worker) poll(ctx context.Context) {
 		if timeout == 0 && w.promos != nil {
 			found := false
 			for id, b := range w.blocks {
-				if w.promos.Matches(id, b.Type, b.DailyPromo) {
+				if w.promoPage(id, b) {
 					found = true
 					break
 				}

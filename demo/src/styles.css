@@ -471,6 +471,24 @@ button.table-bot:hover strong { color: var(--primary-dark); text-decoration: und
 }
 .inspector-section-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; }
 .inspector-section-fields > .button { justify-self: start; white-space: normal; }
+.flow-node[data-auto-promo] .node-top { background: #e6f7f4; color: #086657; }
+.flow-node:is([data-auto-promo="disabled"],[data-auto-promo="unbound"],[data-auto-promo="offline"]) .node-top { background: #fff4dc; color: #835206; }
+.node-message .node-top span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.promo-source { display: grid; gap: 8px; min-width: 0; font-size: 12px; line-height: 1.45; color: #485874; }
+.promo-switch { display: grid; grid-template-columns: 1fr 1.45fr; padding: 3px; border-radius: 9px; background: #edf2fb; }
+.promo-switch button { display: flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 7px; background: transparent; color: #475776; min-height: 34px; padding: 4px; font: inherit; font-weight: 650; cursor: pointer; }
+.promo-switch button[aria-pressed="true"] { color: #2144b6; background: white; box-shadow: 0 1px 4px #17396822; }
+.promo-switch button:focus-visible, .promo-binding summary:focus-visible { outline: 2px solid var(--primary); }
+.promo-source small { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.promo-current { border-left: 3px solid #b7c6df; padding-left: 8px; }
+.promo-current strong { display: block; }
+.promo-current[data-state="subscribers"] { color: #086657; border-color: #189b84; }
+.promo-current:is([data-state="offline"],[data-state="unbound"],[data-state="disabled"],[data-state="testOnly"],[data-state="test"]) { color: #835206; border-color: #d69427; }
+.promo-binding summary { cursor: pointer; font-weight: 650; }
+.promo-binding .field { margin-block: 7px; }
+.promo-source .promo-warning { color: #a9233c; }
+.promo-source .promo-change, .promo-preview { color: #2546b3; font-weight: 650; }
+.promo-preview { display: block; margin-bottom: 5px; }
 .question-list { display: grid; gap: 8px; }
 .question { margin: 0; padding: 7px; display: grid; gap: 8px; min-width: 0; border: 1px solid #e0e9fa; border-radius: 9px; }
 .question legend { padding: 0 4px; color: #496084; font-size: 11px; font-weight: 650; }

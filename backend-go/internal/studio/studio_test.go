@@ -100,6 +100,20 @@ func TestLegacyProjectionPublicationAndArchive(t *testing.T) {
 		t.Fatal(next)
 	}
 }
+func TestManualPromoKeepsProjectForReactivation(t *testing.T) {
+	blocks := list(Bot(sample(t))["blocks"])
+	b := obj(blocks[2])
+	b["promoManual"], b["dailyPromo"], b["promoChatId"] = true, true, "-10042"
+	draft, err := readDraft(doc{"blocks": blocks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := obj(list(draft["blocks"])[2])
+	if saved["promoManual"] != true || saved["dailyPromo"] == true || saved["promoChatId"] != "-10042" {
+		t.Fatal("manual mode lost")
+	}
+}
+
 func TestDraftAndPublicationErrors(t *testing.T) {
 	for _, test := range []func(doc){
 		func(b doc) { b["id"] = "__proto__" }, func(b doc) { b["type"] = "quiz" }, func(b doc) { b["buttons"] = nil },

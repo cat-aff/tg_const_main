@@ -33,6 +33,7 @@ import (
 	"brandbot/internal/studio"
 	"brandbot/internal/telegram"
 	"brandbot/internal/vouchers"
+	"brandbot/internal/web"
 	"brandbot/internal/work"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -80,6 +81,10 @@ func routes(ctx context.Context, db *mongo.Database, store *rewards.Store, c con
 	media.RegisterWithQueue(mux, c.uploads, queue)
 	refs := approver.Register(mux, db, c.secret, c.approver)
 	studio.Register(mux, db, c.uploads, runtime.Reload, refs.Prepare)
+	mux.HandleFunc("GET /api/studio/bots/{id}/promo-status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		web.JSON(w, 200, runtime.PromoStatus(r.PathValue("id")))
+	})
 	vouchers.Register(mux, db, jobs.Start)
 	giveaways.RegisterWithQueue(mux, db, c.uploads, gateway, queue)
 	refresh := metrics.RegisterWithQueue(mux, db, queue, c.uploads)

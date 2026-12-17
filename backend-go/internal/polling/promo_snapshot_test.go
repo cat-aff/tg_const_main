@@ -22,6 +22,26 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+func TestPromoStatusHonorsManualOverride(t *testing.T) {
+	t.Setenv("PROMO_BOTS", `{"bot":{"key":"12345678123456781234567812345678","pageBlockId":"offer"}}`)
+	t.Setenv("PROMO_API_URL", "https://example.invalid/api/promo-delivery/")
+	b := &block{Type: "message"}
+	w := &worker{promos: promo.New("bot", nil), blocks: map[string]*block{"offer": b}, revision: 5, done: make(chan struct{})}
+	m := &Manager{bots: map[string]*worker{"bot": w}}
+	status := m.PromoStatus("bot")
+	if ids := status["blocks"].([]string); len(ids) != 1 || ids[0] != "offer" || status["revision"] != int64(5) {
+		t.Fatal(status)
+	}
+	b.PromoManual = true
+	if w.promoPage("offer", b) || len(m.PromoStatus("bot")["blocks"].([]string)) != 0 {
+		t.Fatal("manual block still accepts an automatic page")
+	}
+	close(w.done)
+	if m.PromoStatus("bot")["state"] != "stopped" {
+		t.Fatal("stopped bot reported live")
+	}
+}
+
 // Opt-in replay on a sanitized, isolated copy. Only the two editor states
 // are read. Telegram and ApproverBot both use local test transports.
 func TestPromoSnapshot(t *testing.T) {

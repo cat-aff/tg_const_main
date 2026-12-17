@@ -39,7 +39,7 @@ async function send(telegram, userId, job) {
 function createPromos({ botId, bot, User, db, blocks, api, testers, allowSubscribers, pageBlockId, pageOnly, fallback, managed, rate = 10 }) {
   const runs = db.collection('promoRuns');
   const recipients = db.collection('promoRecipients');
-  const matches = block => block.type === 'message' &&
+  const matches = block => block.type === 'message' && !block.promoManual &&
     (pageBlockId ? String(block.id) === pageBlockId : block.dailyPromo === true);
   const hasPage = blocks.some(matches);
   // Legacy blocks contain a literal code. Use neutral copy when the lease ends.
@@ -192,7 +192,7 @@ function createPromos({ botId, bot, User, db, blocks, api, testers, allowSubscri
 function managedEntry({ botId, blocks }, env) {
   const secret = env.PROMO_STUDIO_SECRET;
   if (!secret || secret.length < 32 || !/^[a-zA-Z0-9_-]{1,128}$/.test(botId)) return;
-  const links = blocks.filter(b => b.type === 'message' && b.dailyPromo && b.promoChatId);
+  const links = blocks.filter(b => b.type === 'message' && !b.promoManual && b.dailyPromo && b.promoChatId);
   if (links.length !== 1) return;
   const { id, promoChatId } = links[0];
   if (!/^-?[1-9][0-9]{0,18}$/.test(promoChatId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return;

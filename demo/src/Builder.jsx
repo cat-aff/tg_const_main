@@ -19,6 +19,8 @@ import { attachmentsOf as attachments } from './flow-content';
 import { moveNode } from './flow-geometry';
 import { activeScenario, canArchiveBlock } from './campaign-archive.js';
 import { reachableScenario } from './flow-links.js';
+import PromoSource, { promoWarning, usePromoStatus } from './PromoSource';
+import { promoIssue, promoMode } from './promo-mode.js';
 
 const loyaltyBlock = { id: loyaltyTarget, type: 'message', title: 'Винагороди за лояльність', questions: [], buttons: [] };
 
@@ -30,7 +32,7 @@ function InspectorSection({ title, tone, children }) {
   </section>;
 }
 
-function BlockInspector({ block, blocks, bot, update, archive, remove, notify, close, resultsHref }) {
+function BlockInspector({ block, blocks, bot, update, archive, remove, notify, close, resultsHref, mode, publishable }) {
   return <>
     <div className="inspector-heading">
       <div>{block && <span className="eyebrow">{t(blockTypes[block.type])}</span>}<h2>{t("Редагування блоку")}</h2></div>
@@ -43,15 +45,8 @@ function BlockInspector({ block, blocks, bot, update, archive, remove, notify, c
     {!block ? <Empty title={t("Оберіть блок")} description={t("Натисніть блок на полотні, щоб редагувати його.")} /> : <div className="inspector-body">
       <InspectorSection title="Вміст блоку" tone="content">
         <Field label={t("Назва блоку")}><input value={block.title} onChange={e => update({ title: e.target.value })} /></Field>
-        {block.type === 'message' && <label className="checkbox"><input type="checkbox" checked={!!block.dailyPromo}
-          onChange={event => update({ dailyPromo: event.target.checked })} /> {t('Промокод дня з ApproverBot')}</label>}
-        {block.type === 'message' && block.dailyPromo && <Field label={t('ID проєкту ApproverBot')}
-          help={t('Для нового підключення вкажіть chat_id та опублікуйте один блок на бота.')}>
-          <input value={block.promoChatId || ''} maxLength={20} pattern="-?[1-9][0-9]{0,18}"
-            onChange={event => update({ promoChatId: event.target.value.trim() })} />
-          <small>Bot ID · {bot.id}<br />Block ID · {block.id}</small>
-        </Field>}
-        <MessageField label={block.dailyPromo ? t('Повідомлення без активного промокоду') : t('Повідомлення')} rows={4} value={block.text} formatted={block.textFormatted}
+        {block.type === 'message' && <PromoSource key={block.id} {...{ block, bot, mode, update, publishable }} />}
+        <MessageField label={mode?.automatic ? t('Резервний текст') : t('Повідомлення')} rows={4} value={block.text} formatted={block.textFormatted}
           help={t('Посилання у тексті має формат [назва](https://example.com).')}
           onChange={(text, textFormatted) => update({ text, textFormatted })} />
         <MediaField value={attachments(block)} onChange={assets => update({ assets })} notify={notify} />
@@ -108,7 +103,7 @@ export function TestChat({ bot, close, record, log, rewards, start = '', label =
 
   function chatMessages(node) {
     const messages = [{ role: 'bot', text: node.id === loyaltyTarget ? rewards(bot.id) : node.text,
-      formatted: node.textFormatted, assets: attachments(node) }];
+      formatted: node.textFormatted, assets: attachments(node), promo: node.dailyPromo && !node.promoManual }];
     if (node.type === 'quiz' && node.questions.length) {
       const question = node.questions[0];
       if (!node.text && !attachments(node).length) messages.pop();
@@ -237,6 +232,7 @@ export function TestChat({ bot, close, record, log, rewards, start = '', label =
     <div className="chat"><div className="chat-history" ref={scroller} role="log" aria-label={t("Повідомлення чату")}>
       {history.map((message, index) => <div className={'chat-entry ' + message.role} key={index}>
         <div className={'chat-message ' + message.role}>
+          {message.promo && <small className="promo-preview">{t('Автопромокод · приклад резервного тексту')}</small>}
           {message.assets?.map((asset, i) => <Attachment key={asset.id || i} asset={asset} />)}
           {message.role === 'bot' ? <RenderMessage text={message.text} formatted={message.formatted}
             onLink={label => trackClick('text:' + block.id + ':' + label, label)} /> : message.text}
@@ -267,6 +263,9 @@ export default function Builder({
   const publishedBlocks = useMemo(() => legacyDirectIds ? published : activeScenario(published ?? [], archive),
     [published, archive, legacyDirectIds]);
   const publishable = useMemo(() => reachableScenario(blocks, bot?.handle), [blocks, bot?.handle]);
+  const runtime = usePromoStatus(bot?.id, bot?.revision);
+  const modes = useMemo(() => new Map(blocks.filter(b => b.type === 'message')
+    .map(b => [b.id, promoMode(b, publishedBlocks, runtime)])), [blocks, publishedBlocks, runtime]);
   const initialBlock = blocks.find(block => block.id === focusBlock);
   const [selected, setSelected] = useState(initialBlock?.id ?? null);
   const [inspectorOpen, setInspectorOpen] = useState(Boolean(initialBlock));
@@ -314,6 +313,15 @@ export default function Builder({
   const chosen = bulkIds ? blocks.filter(block => bulkIds.has(block.id) && canArchiveBlock(block)) : [];
 
   async function publishDraft() {
+    for (const block of publishable) {
+      const warning = promoWarning(promoIssue(block, publishable));
+      if (warning) {
+        setSelected(block.id);
+        setInspectorOpen(true);
+        notify(warning);
+        return;
+      }
+    }
     const { blockId } = await publish(bot.id);
     if (!blockId) {
       setPublicationError(null);
@@ -431,7 +439,7 @@ export default function Builder({
   const linked = window.location.origin + import.meta.env.BASE_URL + '#preview/' + bot.id + '?' +
     new URLSearchParams({ start: source + ':' + publishedTarget });
   return <>
-    <FlowCanvas blocks={displayed}
+    <FlowCanvas blocks={displayed} promoModes={modes}
       selected={selectedBlock?.id} select={setSelected} move={moveBlock} add={setAdd}
       layoutPreview={Boolean(layoutPreview)} canRestoreLayout={Boolean(previousLayout)}
       layoutVersion={layoutVersion} changeLayout={changeLayout} selection={selection} publicationError={publicationError}
@@ -457,6 +465,7 @@ export default function Builder({
       </>}
       inspectorOpen={inspectorOpen} setInspectorOpen={setInspectorOpen}
       renderInspector={close => <BlockInspector block={selectedBlock} blocks={blocks} bot={bot} update={patch => edit(selectedBlock.id, patch)}
+        mode={modes.get(selectedBlock?.id)} publishable={publishable}
         archive={() => archiveSelected(close)} remove={() => setDeleteRequest({ blocks: [selectedBlock], bulk: false })}
         notify={notify} close={close} resultsHref={resultsHref} />} />
     {archiveOpen && <BlockArchive bot={bot} close={() => setArchiveOpen(false)} restore={restoreArchived} resultsHref={resultsHref} />}

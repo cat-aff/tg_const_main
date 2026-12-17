@@ -10,6 +10,31 @@ import (
 	"time"
 )
 
+func TestPageStatus(t *testing.T) {
+	c := &Client{}
+	check := func(expected string) {
+		t.Helper()
+		if actual := c.PageStatus(); actual != expected {
+			t.Fatalf("expected %s, got %s", expected, actual)
+		}
+	}
+	check("offline")
+	c.lastSync.Store(time.Now().Unix())
+	check("disabled")
+	c.config.Testers = []int64{42}
+	check("testOnly")
+	j := Job{Delivery: "page", Audience: "test", Lease: time.Now().Add(time.Second * 30), Expires: time.Now().Add(time.Hour)}
+	c.current.Store(&j)
+	check("test")
+	c.config.AllowSubscribers = true
+	j.Audience = "subscribers"
+	check("subscribers")
+	j.Lease = time.Now().Add(-time.Second)
+	check("waiting")
+	c.lastSync.Store(time.Now().Unix() - 50)
+	check("offline")
+}
+
 func TestPilot(t *testing.T) {
 	for _, pair := range [][2]string{{"1785315642907", "1785315850296"}, {"1794917561567", "1794917639172"}} {
 		t.Run(pair[0], func(t *testing.T) {

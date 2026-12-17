@@ -10,6 +10,7 @@ import { requestFlowWork } from './flow-worker-client';
 import { useFlowViewport } from './use-flow-viewport';
 import { blockAttachments, blockSummaryText } from './flow-content';
 import FlowBlockList from './FlowBlockList';
+import { promoLabel } from './promo-mode.js';
 import { BlockCheckbox, BlockSelectionBar } from './BlockSelection';
 import { AttachmentPreview } from './Media';
 import { Button, IconButton } from './ui';
@@ -29,7 +30,8 @@ const nodeDimensions = {
   '--node-preview': nodePreview + 'px', '--node-link': nodeLink + 'px', '--node-link-inset': nodeLinkInset + 'px',
 };
 
-function Node({ block, point, selected, positions, incoming, select, jump, move, edit, announce, highlight, selection, validationAttempt }) {
+function Node({ block, point, selected, positions, incoming, select, jump, move, edit, announce, highlight, selection, validationAttempt, promo }) {
+  const heading = promo ? promoLabel(promo) : t(blockTypes[block.type]);
   const Icon = blockIcons[block.type];
   const media = blockAttachments(block);
   const links = flowLinks(block);
@@ -38,11 +40,12 @@ function Node({ block, point, selected, positions, incoming, select, jump, move,
   const bodyControl = selection ? { htmlFor: checkboxId } : { type: 'button', onClick: edit };
   const highlighted = selection ? selection.ids.has(block.id) : selected;
   return <article className={'flow-node node-' + block.type + (highlighted ? ' selected' : '')} data-node-id={block.id}
+    data-auto-promo={promo?.automatic ? promo.state : undefined}
     data-validation-error={validationAttempt} style={{ left: point.x, top: point.y }}>
     {incoming?.map(({ inputY }) => <i key={inputY} className="flow-port flow-port-in"
       style={{ top: inputY - 1 }} aria-hidden="true" />)}
     {selection ? <label className="node-top node-selection">
-      <Icon size={16} /><span>{t(blockTypes[block.type])}</span><BlockCheckbox id={checkboxId} block={block} selection={selection} />
+      <Icon size={16} /><span>{heading}</span><BlockCheckbox id={checkboxId} block={block} selection={selection} />
     </label> : <button type="button" className="node-top drag-handle" data-node-drag
       aria-label={t("Перемістити блок «{title}» стрілками", { title: block.title })} onClick={select}
       onKeyDown={event => {
@@ -53,10 +56,10 @@ function Node({ block, point, selected, positions, incoming, select, jump, move,
         move(block.id, moveNode(block, ...offset));
         announce(t("Переміщено блок «{title}»", { title: block.title }));
       }}>
-      <Icon size={16} /><span>{t(blockTypes[block.type])}</span><Grip size={16} />
+      <Icon size={16} /><span>{heading}</span><Grip size={16} />
     </button>}
     <Body className="node-body" aria-pressed={selection ? undefined : selected} {...bodyControl}>
-      <strong>{block.title || t("Блок без назви")}</strong><span>{blockSummaryText(block) || t("Порожнє повідомлення")}</span>
+      <strong>{block.title || t("Блок без назви")}</strong><span>{promo?.automatic && (t('Резервний текст') + ' · ')}{blockSummaryText(block) || t("Порожнє повідомлення")}</span>
     </Body>
     {media.length > 0 && <Body className="node-media" aria-label={selection ? undefined : t("Вкладення · ") + block.title} {...bodyControl}>
       {media.slice(0, 3).map((asset, index) => <AttachmentPreview key={(asset.id || asset.thumbnail || asset.name) + ':' + index} asset={asset} defer />)}
@@ -99,7 +102,7 @@ function Connections({ links, paths, selected, activeLink }) {
 
 export default function FlowCanvas({
   blocks, selected, select, move, add, layoutPreview, canRestoreLayout, layoutVersion, changeLayout,
-  identity, actions, inspectorOpen, setInspectorOpen, renderInspector, selection, publicationError,
+  identity, actions, inspectorOpen, setInspectorOpen, renderInspector, selection, publicationError, promoModes,
 }) {
   const [mode, setMode] = useState('canvas');
   const [hand, setHand] = useState(false);
@@ -333,7 +336,7 @@ export default function FlowCanvas({
     {selection && mode !== 'list' && <BlockSelectionBar selection={selection} blocks={visible} />}
     <div className={'builder-grid' + (showInspector ? ' with-inspector' : '')}>
       <div className="flow-workspace">
-        {mode === 'list' && <FlowBlockList blocks={blocks} selected={selected} select={edit} selection={selection} />}
+        {mode === 'list' && <FlowBlockList blocks={blocks} selected={selected} select={edit} selection={selection} promoModes={promoModes} />}
         <div className="flow-viewport" hidden={mode === 'list'}>
           <div className={['canvas-scroll', hand && 'pan-enabled', dragging && 'is-dragging'].filter(Boolean).join(' ')}
             ref={viewport} tabIndex={0} role="region" aria-label={t("Полотно конструктора")}
@@ -346,6 +349,7 @@ export default function FlowCanvas({
               <div className="canvas" style={nodeDimensions}>
                 <Connections links={links} paths={paths} selected={selected} activeLink={activeLink} />
                 {visible.map(block => <Node key={block.id} block={block} point={positions.get(block.id)} selected={selected === block.id} incoming={incoming.get(block.id)}
+                  promo={promoModes?.get(block.id)}
                   positions={positions} select={() => select(block.id)} edit={() => edit(block.id)} jump={jump} move={move}
                   announce={announce} highlight={setActiveLink} selection={selection}
                   validationAttempt={block.id === publicationError?.blockId ? publicationError.attempt : undefined} />)}

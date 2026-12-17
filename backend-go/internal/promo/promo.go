@@ -62,6 +62,7 @@ type Client struct {
 	http          *http.Client
 	review        Review
 	current       atomic.Pointer[Job]
+	lastSync      atomic.Int64
 }
 
 var invalid = errors.New("invalid promo response")
@@ -194,6 +195,11 @@ func (c *Client) refresh(ctx context.Context, hasPage bool) error {
 	var response struct{ Job *Job }
 	err := c.call(ctx, "current", map[string]any{"capabilities": map[string]any{"block_id": c.config.PageBlockID, "has_page": hasPage, "testers": len(c.config.Testers), "subscribers": c.config.AllowSubscribers}}, &response)
 	j := response.Job
+	if err == nil {
+		c.lastSync.Store(time.Now().Unix())
+	} else {
+		c.lastSync.Store(0)
+	}
 	if err != nil || !c.valid(j) {
 		c.current.Store(nil)
 		return err
@@ -223,6 +229,27 @@ func (c *Client) refresh(ctx context.Context, hasPage bool) error {
 		}
 	}
 	return nil
+}
+
+// PageStatus reports what the bot can show, without returning codes, user IDs
+// or credentials. A successful poll does not imply that a page is active.
+func (c *Client) PageStatus() string {
+	if c == nil {
+		return "unbound"
+	}
+	if time.Now().Unix()-c.lastSync.Load() > 45 {
+		return "offline"
+	}
+	if !c.config.AllowSubscribers && len(c.config.Testers) == 0 {
+		return "disabled"
+	}
+	if j := c.current.Load(); j.live() && j.Delivery != "broadcast" {
+		return j.Audience
+	}
+	if !c.config.AllowSubscribers {
+		return "testOnly"
+	}
+	return "waiting"
 }
 
 func (c *Client) Run(ctx context.Context, hasPage bool) {
