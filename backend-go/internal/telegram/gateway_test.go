@@ -77,3 +77,46 @@ func TestSendDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAttachmentReuse(t *testing.T) {
+	for _, kind := range []string{"video", "photo", "animation"} {
+		t.Run(kind, func(t *testing.T) {
+			g := NewGateway(true, t.TempDir())
+			calls := 0
+			g.HTTP.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				calls++
+				if !strings.HasSuffix(r.URL.Path, "/send"+strings.ToUpper(kind[:1])+kind[1:]) {
+					t.Fatal(r.URL.Path)
+				}
+				if calls == 1 {
+					f, _, err := r.FormFile(kind)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer f.Close()
+					data, _ := io.ReadAll(f)
+					if string(data) != "asset" || r.FormValue("caption") != "promo" {
+						t.Fatal("bad multipart")
+					}
+				} else {
+					var fields map[string]any
+					if json.NewDecoder(r.Body).Decode(&fields) != nil || fields[kind] != "handle" {
+						t.Fatal(fields)
+					}
+				}
+				result := `{"ok":true,"result":{"photo":[{"file_id":"small"},{"file_id":"handle"}],"animation":{"file_id":"handle"},"video":{"file_id":"handle"}}}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(result))}, nil
+			})
+			a := &Attachment{Name: "asset", Data: []byte("asset")}
+			for _, chat := range []int64{1, 2} {
+				if err := g.Send(t.Context(), "123:stub", chat, PlanAttachment(PlanRequest{HTML: "promo"}, kind, a)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls != 2 {
+				t.Fatal(calls)
+			}
+		})
+	}
+}

@@ -8,7 +8,7 @@ const maxResponseBytes = 2 * 1024 * 1024;
 const catalogCacheMs = 10 * 60 * 1000;
 const approverAgent = new https.Agent({ keepAlive: true, lookup: lookupWithPublicFallback });
 
-function requestApprover(url, { method, headers, signal, body }) {
+function requestApprover(url, { method, headers, signal, body, limit = maxResponseBytes }) {
   return new Promise((resolve, reject) => {
     const request = https.request(url, { method, headers: { ...headers, 'content-length': Buffer.byteLength(body) },
       signal, agent: approverAgent, rejectUnauthorized: true },
@@ -18,7 +18,7 @@ function requestApprover(url, { method, headers, signal, body }) {
           let size = 0;
           for await (const chunk of response) {
             size += chunk.length;
-            if (size > maxResponseBytes) throw new Error('ApproverBot response is too large');
+            if (size > limit) throw new Error('ApproverBot response is too large');
             chunks.push(chunk);
           }
           const status = response.statusCode;
@@ -26,6 +26,7 @@ function requestApprover(url, { method, headers, signal, body }) {
             status,
             ok: status >= 200 && status < 300,
             headers: { get: name => response.headers[name.toLowerCase()] ?? null },
+            bytes: () => Buffer.concat(chunks),
             json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8')),
           });
         } catch (error) {

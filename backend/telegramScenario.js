@@ -176,6 +176,7 @@ function telegramMarkup(keyboard, inlineKeyboard, preferences = {}, removeReply 
 
 function availableFiles(files, uploadsDir) {
   return (files || []).flatMap(file => {
+    if (Buffer.isBuffer(file?.upload?.source)) return [{ upload: file.upload }];
     if (file?.telegramId && /^[a-zA-Z0-9_-]+$/.test(file.telegramId) && ['photo', 'animation', 'video'].includes(file.kind)) {
       return [{ telegramId: file.telegramId, kind: file.kind }];
     }
@@ -189,7 +190,8 @@ function availableFiles(files, uploadsDir) {
 }
 
 function availableMedia(files, uploadsDir) {
-  return availableFiles(files, uploadsDir).map(({ filename, mimetype, path, telegramId, kind: native }) => {
+  return availableFiles(files, uploadsDir).map(({ filename, mimetype, path, telegramId, kind: native, upload }) => {
+    if (upload) return { type: upload.kind, upload, media: { source: upload.source, filename: upload.filename } };
     if (telegramId) return { type: native, media: telegramId };
     const kind = mimetype?.split('/', 1)[0];
     const type = { image: 'photo', video: 'video', audio: 'audio' }[kind] || 'document';
@@ -226,7 +228,21 @@ async function sendTelegramMessage(ctx, html, files, {
   if (reply && primary !== reply) await replyText('', reply);
 
   const mediaMethods = { photo: 'replyWithPhoto', video: 'replyWithVideo', animation: 'replyWithAnimation', audio: 'replyWithAudio', document: 'replyWithDocument' };
-  const sendOne = (item, options) => send(() => ctx[mediaMethods[item.type]](item.media, options), 15000);
+  const sendOne = async (item, options) => {
+    const deliver = media => send(() => ctx[mediaMethods[item.type]](media, options), item.upload ? 50000 : 15000);
+    if (!item.upload) return deliver(item.media);
+    if (item.type === 'video') options.supports_streaming = true;
+    if (item.upload.id) {
+      try { return await deliver(item.upload.id); }
+      catch (error) {
+        if (error.response?.error_code !== 400) throw error;
+        delete item.upload.id;
+      }
+    }
+    const message = await deliver(item.media);
+    const id = (item.type === 'photo' ? message?.photo?.at(-1) : message?.[item.type])?.file_id;
+    if (id && /^[a-zA-Z0-9_-]{1,512}$/.test(id)) item.upload.id = id;
+  };
   const caption = html.replace(/<[^>]*>/g, '').replace(/&(?:amp|lt|gt|quot);/g, 'x');
   const captioned = media.length === 1 && caption.length <= 1024;
   try {

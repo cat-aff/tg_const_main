@@ -1,6 +1,6 @@
 'use strict';
 const { setTimeout: sleep } = require('node:timers/promises');
-const { randomUUID, createHmac } = require('node:crypto');
+const { randomUUID, createHmac, createHash } = require('node:crypto');
 const { requestApprover } = require('./approverReferrals');
 
 function client(endpoint, key, botId, transport = requestApprover) {
@@ -9,12 +9,13 @@ function client(endpoint, key, botId, transport = requestApprover) {
       !base.pathname.endsWith('/') || typeof key !== 'string' || key.length < 32) throw Error('Invalid promo settings');
   return async (action, data = {}) => {
     const result = await transport(new URL(action, base), {
-      method: 'POST', signal: AbortSignal.timeout(6000),
-      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      method: 'POST', signal: AbortSignal.timeout(action === 'media' ? 12000 : 6000),
+      ...(action === 'media' && { limit: 50 * 1024 * 1024 }),
+      headers: { 'x-promo-media': '1', authorization: 'Bearer ' + key, 'content-type': 'application/json' },
       body: JSON.stringify({ ...data, bot_id: botId }),
     });
     if (!result.ok) throw Error('ApproverBot rejected promo request');
-    return result.json();
+    return action === 'media' ? result.bytes() : result.json();
   };
 }
 
@@ -156,7 +157,21 @@ function createPromos({ botId, bot, User, db, blocks, api, testers, allowSubscri
         current = null;
         return;
       }
-      current = job;
+      if (job.media_asset) {
+        if (!hasPage) { current = null; await report(job, 'page', 'missing'); return; }
+        const asset = job.media_asset;
+        const kind = { jpg: 'photo', png: 'photo', gif: 'animation', mp4: 'video' }[asset.slice(65)];
+        if (job.delivery !== 'page' || job.media_id || !/^[0-9a-f]{64}\.(jpg|png|gif|mp4)$/.test(asset)
+            || kind !== job.media_kind) throw Error('Invalid promo media');
+        let upload = current?.media_asset === asset && current.upload;
+        if (!upload) {
+          const source = await api('media', { asset, request_id: job.request_id, block_id: pageBlockId || '' });
+          if (!Buffer.isBuffer(source) || !source.length || createHash('sha256').update(source).digest('hex') !== asset.slice(0, 64)
+              || !valid(job)) throw Error('Invalid promo upload');
+          upload = { source, filename: asset, kind };
+        }
+        current = { ...job, upload };
+      } else current = job;
       if (job.delivery !== 'broadcast') {
         if (!hasPage || !job.completed.includes('page')) await report(job, 'page', hasPage ? 'done' : 'missing');
         if (!hasPage) return;
@@ -228,4 +243,9 @@ function configurePromos(args, env = process.env) {
   }
 }
 
-module.exports = { managedEntry, createPromos, configurePromos, client };
+function pageFiles(page, original = []) {
+  if (page.upload && Buffer.isBuffer(page.upload.source)) return [{ upload: page.upload }];
+  return page.media_id ? [{ telegramId: page.media_id, kind: page.media_kind }] : original;
+}
+
+module.exports = { pageFiles, managedEntry, createPromos, configurePromos, client };

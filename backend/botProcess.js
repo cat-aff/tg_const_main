@@ -54,6 +54,7 @@ async function connectToMongo() {
 
 // Кэш для промокодов
 const promoCodeCache = new Map();
+const { pageFiles } = require('./dailyPromo');
 
 async function sendWithTimeout(operation, milliseconds) {
   let timer;
@@ -83,7 +84,7 @@ async function sendMediaMessage(ctx, message, mediaFiles, keyboard = [], inlineK
     uploadsDir: path.join(__dirname, 'uploads'), send: sendWithTimeout,
   };
   try {
-    const deliver = mediaFiles?.some(f => f?.telegramId) ? sendTelegramMessage : goTelegram?.send || sendTelegramMessage;
+    const deliver = mediaFiles?.some(f => f?.telegramId || f?.upload) ? sendTelegramMessage : goTelegram?.send || sendTelegramMessage;
     await deliver(ctx, html, mediaFiles, transport);
     return true;
   } catch (error) {
@@ -753,7 +754,7 @@ function setupBotHandlers(bot, blocks, connections, studio, promos) {
     const page = !studio && promos?.matches(block) && ctx.chat?.id === ctx.from.id
       ? await promos.page(ctx.from.id) : null;
     if (!page) return sendMediaMessage(ctx, block.message, block.mediaFiles, keyboard, inlineKeyboard);
-    const media = page.media_id ? [{ telegramId: page.media_id, kind: page.media_kind }] : block.mediaFiles;
+    const media = pageFiles(page, block.mediaFiles);
     const links = page.buttons.map(button => [{ text: button.label, url: button.url }]);
     return sendMediaMessage(ctx, '', media, keyboard, [...links, ...inlineKeyboard], { html: escapeTelegramHtml(page.page) });
   }
@@ -776,7 +777,7 @@ function setupBotHandlers(bot, blocks, connections, studio, promos) {
     const promo = promos?.matches(block) && customHtml == null && chatId === userId ? await promos.page(userId) : null;
     const messageHtml = promo ? escapeTelegramHtml(promo.page) : customHtml ?? rendered;
     if (promo) inlineKeyboard.unshift(...promo.buttons.map(button => [{ text: button.label, url: button.url }]));
-    const media = promo ? (promo.media_id ? [{ telegramId: promo.media_id, kind: promo.media_kind }] : [])
+    const media = promo ? pageFiles(promo)
       : html || loyaltyInfo ? [] : studioFiles(question?.assets ?? block.assets);
     const delivered = await sendMediaMessage(ctx, '', media,
       keyboard, inlineKeyboard, { html: messageHtml, replyOptions, removeReply: !loyaltyInfo && !keyboard.length && activeReplyKeyboards.has(chatId) });

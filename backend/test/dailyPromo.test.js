@@ -205,3 +205,31 @@ test('managed bot binding requires a single published project and uses a scoped 
   args.blocks.push({ ...args.blocks[0], id: 'other' });
   assert.equal(managedEntry(args, env), undefined);
 });
+
+test('page upload is checked once and first real response supplies the bot-specific video ID', async () => {
+  const { pageFiles } = require('../dailyPromo');
+  const bytes = Buffer.from('mp4');
+  const asset = require('node:crypto').createHash('sha256').update(bytes).digest('hex') + '.mp4';
+  const { args, job } = await setup();
+  Object.assign(job, { delivery: 'page', media_asset: asset, media_id: '' });
+  let downloads = 0;
+  const service = createPromos({ ...args, api: async (method, body) => {
+    if (method === 'current') return { job: { ...job } };
+    if (method === 'media') {
+      assert.equal(body.request_id, job.request_id);
+      assert.equal(body.asset, asset);
+      downloads++;
+      return bytes;
+    }
+  } });
+  const sent = [];
+  const ctx = { replyWithVideo(media) { sent.push(media); return { video: { file_id: 'saved-video' } }; } };
+  for (const user of [1, 2]) {
+    await service.refresh();
+    const page = await service.page(user);
+    await sendTelegramMessage(ctx, page.page, pageFiles(page), { keyboard: [], inlineKeyboard: [] });
+  }
+  assert.equal(downloads, 1);
+  assert.equal(sent[0].source, bytes);
+  assert.equal(sent[1], 'saved-video');
+});

@@ -2,7 +2,9 @@ package promo
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -146,5 +148,49 @@ func TestManagedBinding(t *testing.T) {
 	}
 	if !c.Matches("offer", "message", true) || c.Matches("other", "message", true) || NewBound("new", nil, "", "offer") != nil {
 		t.Fatal("block must be scoped to a project")
+	}
+}
+
+func TestPageUpload(t *testing.T) {
+	name := fmt.Sprintf("%x.mp4", sha256.Sum256([]byte("sample")))
+	j := Job{Asset: name, Content: Content{MediaKind: "video"}, Page: "P", Message: "P", RequestID: strings.Repeat("1", 32), Lease: time.Now().Add(30 * time.Second), Expires: time.Now().Add(time.Hour), Delivery: "page", Audience: "subscribers", Completed: []string{"page"}}
+	downloads := make(chan bool, 4)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Promo-Media") != "1" || r.Header.Get("Authorization") != "Bearer key" {
+			t.Error("credentials")
+		}
+		switch r.URL.Path {
+		case "/current":
+			json.NewEncoder(w).Encode(map[string]any{"job": j})
+		case "/media":
+			var body map[string]string
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body["block_id"] != "block" || body["asset"] == "" || body["request_id"] != j.RequestID {
+				t.Error("binding")
+			}
+			downloads <- true
+			w.Write([]byte("sample"))
+		default:
+			t.Error(r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c := Client{http: server.Client(), endpoint: server.URL + "/", bot: "bot", config: Config{PageOnly: true, AllowSubscribers: true, PageBlockID: "block", Key: "key"}}
+	for range 2 {
+		if err := c.refresh(t.Context(), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := c.Page(1, func() bool { return true })
+	if page == nil || page.Upload == nil || string(page.Upload.Data) != "sample" || len(downloads) != 1 {
+		t.Fatal("missing or repeated upload")
+	}
+	bad := j
+	bad.Asset = strings.Repeat("0", 64) + ".mp4"
+	if c.loadMedia(t.Context(), &bad) == nil {
+		t.Fatal("wrong checksum")
+	}
+	bad.MediaKind = "photo"
+	if c.valid(&bad) {
+		t.Fatal("wrong kind")
 	}
 }

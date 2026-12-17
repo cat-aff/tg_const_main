@@ -3,6 +3,7 @@ package telegram
 import (
 	"regexp"
 	"strings"
+	"sync/atomic"
 
 	"brandbot/internal/keyboard"
 )
@@ -23,6 +24,7 @@ type PlanRequest struct {
 
 type Media struct {
 	fileID   string
+	upload   *Attachment
 	Filename string `json:"filename"`
 	Type     string `json:"type"`
 }
@@ -58,6 +60,17 @@ func PlanFileID(request PlanRequest, kind, id string) PlanResult {
 		return Plan(request)
 	}
 	return plan(request, []Media{{Type: kind, fileID: id}})
+}
+
+// Attachment belongs to one bot client. Never share Telegram handles across bots.
+type Attachment struct {
+	Name string
+	Data []byte
+	id   atomic.Pointer[string]
+}
+
+func PlanAttachment(request PlanRequest, kind string, upload *Attachment) PlanResult {
+	return plan(request, []Media{{Type: kind, upload: upload}})
 }
 
 var telegramHandle = regexp.MustCompile("^[a-zA-Z0-9_-]{1,512}$")

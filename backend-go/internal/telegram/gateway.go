@@ -180,7 +180,11 @@ func (g *Gateway) operation(ctx context.Context, token string, chat int64, op Op
 }
 
 func (g *Gateway) sendOnce(ctx context.Context, token string, chat int64, op Operation) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(op.TimeoutMS)*time.Millisecond)
+	timeout := time.Duration(op.TimeoutMS) * time.Millisecond
+	if len(op.Media) == 1 && op.Media[0].upload != nil {
+		timeout = 50 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	fields := map[string]any{"chat_id": chat}
 	if op.Options.ParseMode != "" {
@@ -199,6 +203,9 @@ func (g *Gateway) sendOnce(ctx context.Context, token string, chat int64, op Ope
 	files := map[string]string{}
 	if len(op.Media) == 1 {
 		item := op.Media[0]
+		if item.upload != nil {
+			return g.sendAttachment(ctx, token, "send"+strings.TrimPrefix(op.Method, "replyWith"), fields, item)
+		}
 		if item.fileID != "" {
 			fields[item.Type] = item.fileID
 			return g.Call(ctx, token, "send"+strings.TrimPrefix(op.Method, "replyWith"), fields, nil)
@@ -214,4 +221,59 @@ func (g *Gateway) sendOnce(ctx context.Context, token string, chat int64, op Ope
 	}
 	fields["media"] = group
 	return g.Upload(ctx, token, "sendMediaGroup", fields, files)
+}
+
+func (g *Gateway) sendAttachment(ctx context.Context, token, method string, fields map[string]any, item Media) error {
+	a := item.upload
+	if item.Type == "video" {
+		fields["supports_streaming"] = true
+	}
+	if id := a.id.Load(); id != nil {
+		fields[item.Type] = *id
+		err := g.Call(ctx, token, method, fields, nil)
+		if Status(err) != 400 {
+			return err
+		}
+		// Only a definitive rejection permits retrying with the original bytes.
+		a.id.CompareAndSwap(id, nil)
+		delete(fields, item.Type)
+	}
+	var envelope bytes.Buffer
+	form := multipart.NewWriter(&envelope)
+	if err := g.writeForm(form, fields, nil); err != nil {
+		return err
+	}
+	if _, err := form.CreateFormFile(item.Type, a.Name); err != nil {
+		return err
+	}
+	split := envelope.Len()
+	if err := form.Close(); err != nil {
+		return err
+	}
+	body := io.MultiReader(bytes.NewReader(envelope.Bytes()[:split]), bytes.NewReader(a.Data), bytes.NewReader(envelope.Bytes()[split:]))
+	type file struct {
+		ID string `json:"file_id"`
+	}
+	var message struct {
+		Photo            []file
+		Video, Animation file
+	}
+	if err := g.request(ctx, token, method, form.FormDataContentType(), body, &message); err != nil {
+		return err
+	}
+	var id string
+	switch item.Type {
+	case "video":
+		id = message.Video.ID
+	case "animation":
+		id = message.Animation.ID
+	case "photo":
+		if n := len(message.Photo); n > 0 {
+			id = message.Photo[n-1].ID
+		}
+	}
+	if telegramHandle.MatchString(id) {
+		a.id.Store(&id)
+	}
+	return nil
 }

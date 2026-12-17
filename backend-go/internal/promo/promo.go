@@ -42,9 +42,11 @@ type Content struct {
 }
 type Job struct {
 	Content
-	RequestID                         string    `json:"request_id"`
-	Lease                             time.Time `json:"lease_until"`
-	Expires                           time.Time `json:"expires_at"`
+	Asset                             string               `json:"media_asset,omitempty"`
+	Upload                            *telegram.Attachment `json:"-"`
+	RequestID                         string               `json:"request_id"`
+	Lease                             time.Time            `json:"lease_until"`
+	Expires                           time.Time            `json:"expires_at"`
 	Audience, Delivery, Page, Message string
 	Completed                         []string
 }
@@ -123,19 +125,29 @@ func (c *Client) Matches(id, kind string, marked bool) bool {
 	return marked
 }
 
-func (c *Client) call(ctx context.Context, action string, body map[string]any, out any) error {
+func (c *Client) post(ctx context.Context, action string, body map[string]any) (*http.Response, error) {
 	body["bot_id"] = c.bot
 	data, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", c.endpoint+action, bytes.NewReader(data))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.config.Key)
 	req.Header.Set("Content-Type", "application/json")
-	res, err := c.http.Do(req)
+	req.Header.Set("X-Promo-Media", "1")
+	if action == "media" {
+		download := *c.http
+		download.Timeout = 12 * time.Second
+		return download.Do(req)
+	}
+	return c.http.Do(req)
+}
+
+func (c *Client) call(ctx context.Context, action string, body map[string]any, out any) error {
+	res, err := c.post(ctx, action, body)
 	if err != nil {
 		return err
 	}
@@ -144,6 +156,34 @@ func (c *Client) call(ctx context.Context, action string, body map[string]any, o
 		return invalid
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(out)
+}
+
+var assetID = regexp.MustCompile("^[a-f0-9]{64}[.](jpg|png|gif|mp4)$")
+
+func (c *Client) loadMedia(ctx context.Context, j *Job) error {
+	if prev := c.current.Load(); prev != nil && prev.Asset == j.Asset && prev.Upload != nil {
+		j.Upload = prev.Upload
+		return nil
+	}
+	res, err := c.post(ctx, "media", map[string]any{"request_id": j.RequestID, "asset": j.Asset, "block_id": c.config.PageBlockID})
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	const limit = 50 << 20
+	if res.StatusCode != 200 || res.ContentLength > limit {
+		return invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || len(data) == 0 || len(data) > limit {
+		return invalid
+	}
+	digest := sha256.Sum256(data)
+	if hex.EncodeToString(digest[:]) != j.Asset[:64] {
+		return invalid
+	}
+	j.Upload = &telegram.Attachment{Name: j.Asset, Data: data}
+	return nil
 }
 
 func (j *Job) live() bool {
@@ -165,6 +205,12 @@ func (c *Client) valid(j *Job) bool {
 	}
 	if j.MediaID != "" && (!mediaID.MatchString(j.MediaID) || !slices.Contains([]string{"photo", "video", "animation"}, j.MediaKind)) {
 		return false
+	}
+	if j.Asset != "" {
+		if !assetID.MatchString(j.Asset) || j.MediaID != "" || j.Delivery != "page" ||
+			map[string]string{"jpg": "photo", "png": "photo", "gif": "animation", "mp4": "video"}[j.Asset[65:]] != j.MediaKind {
+			return false
+		}
 	}
 	for _, b := range j.Buttons {
 		u, err := url.Parse(b.URL)
@@ -203,6 +249,16 @@ func (c *Client) refresh(ctx context.Context, hasPage bool) error {
 	if err != nil || !c.valid(j) {
 		c.current.Store(nil)
 		return err
+	}
+	if j.Asset != "" && !hasPage {
+		c.current.Store(nil)
+		return c.call(ctx, "receipt", map[string]any{"action": "page", "result": "missing", "request_id": j.RequestID}, &struct{}{})
+	}
+	if j.Asset != "" {
+		if err := c.loadMedia(ctx, j); err != nil || !j.live() {
+			c.current.Store(nil)
+			return invalid
+		}
 	}
 	c.current.Store(j)
 	report := func(action string, r Report) error {

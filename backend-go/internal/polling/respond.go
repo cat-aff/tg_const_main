@@ -53,11 +53,15 @@ func (w *worker) navigation(b *block, opts keyboard.Options) (keyboard.Result, e
 func (w *worker) respond(ctx context.Context, e scenario.Event, d *scenario.Delivery) error {
 	step := d.Step
 	var promoKind, promoID string
+	var upload *telegram.Attachment
 	b := w.blocks[step.BlockID]
 	send := func(html string, files []telegram.File, layout keyboard.Result, manage bool) error {
 		remove := manage && d.ReplyVisible && len(layout.Keyboard) == 0
 		req := telegram.PlanRequest{Result: layout, HTML: html, Files: files, RemoveReply: remove}
 		plan := telegram.PlanFileID(req, promoKind, promoID)
+		if upload != nil {
+			plan = telegram.PlanAttachment(req, promoKind, upload)
+		}
 		if err := w.tg.Send(ctx, w.token, e.ChatID, plan); err != nil {
 			return err
 		}
@@ -178,7 +182,7 @@ func (w *worker) respond(ctx context.Context, e scenario.Event, d *scenario.Deli
 		})
 		if page != nil {
 			html = telegram.EscapeHTML(page.Page)
-			promoKind, promoID = page.MediaKind, page.MediaID
+			promoKind, promoID, upload = page.MediaKind, page.MediaID, page.Upload
 			links := [][]keyboard.Payload{}
 			for _, b := range page.Buttons {
 				links = append(links, []keyboard.Payload{{"text": b.Label, "url": b.URL}})
