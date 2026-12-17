@@ -30,7 +30,12 @@ function checkBlock(block, legacy = false) {
     if (legacy && ukrainian(block[key])) block[key] = '';
     else fields(block, key);
   }
-  if (block.command) fields(block, 'description', 'name', 'title');
+  // Internal block titles are not messages. Publish only a safe menu label.
+  if (block.command) {
+    block.description = [block.description, block.name, block.title].find(
+      label => typeof label === 'string' && label.trim() && !ukrainian(label)
+    ) || String(block.command).trim().replace(/^\//, '');
+  }
   fields(block.replyKeyboard, 'input_field_placeholder');
   for (const row of [block, ...(block.questions || [])]) {
     fields(row, 'text', 'message');

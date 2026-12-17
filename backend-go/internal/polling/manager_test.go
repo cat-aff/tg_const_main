@@ -397,6 +397,31 @@ func TestCutoverRejectsInvalidConfiguration(t *testing.T) {
 	}
 }
 
+func TestCommandMenuDoesNotDisablePublishedBlocks(t *testing.T) {
+	for _, studio := range []bool{true, false} {
+		var w worker
+		state := doc{"blocks": bson.A{
+			doc{"id": "start", "type": "start", "text": "Старт"},
+			doc{"id": "bonus", "type": "message", "command": "bonuses", "title": "Повідомлення 2", "name": "Повідомлення 2", "description": "Бонусы", "text": "Выбери бонус", "buttons": bson.A{doc{"id": "weekly", "label": "Weekly бонусы", "text": "Weekly бонусы", "target": "start"}}},
+			doc{"id": "other", "type": "message", "command": "rules", "title": "Повідомлення 3", "name": "Повідомлення 3", "text": "Правила"},
+		}}
+		if studio {
+			state["revision"] = 1
+			state = doc{"studio": state}
+		}
+		if err := w.compile(state); err != nil {
+			t.Fatal(err)
+		}
+		if len(w.commands) != 2 || w.commands[0]["description"] != "Бонусы" || w.commands[1]["description"] != "rules" {
+			t.Fatal(w.commands)
+		}
+		b := w.blocks["bonus"]
+		if b.Text != "Выбери бонус" || len(b.Buttons) != 1 || b.Buttons[0].Label != "Weekly бонусы" || w.blocks["other"].Text != "Правила" {
+			t.Fatal(b)
+		}
+	}
+}
+
 func TestLegacyRuntime(t *testing.T) {
 	var w worker
 	state := doc{"blocks": bson.A{doc{"id": "start", "type": "start", "buttons": bson.A{doc{"text": "Поїхали", "id": 9}}},

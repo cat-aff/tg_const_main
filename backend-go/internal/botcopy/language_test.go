@@ -34,9 +34,24 @@ func TestPrepare(t *testing.T) {
 	}
 }
 
+func TestCommandDescription(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		for _, test := range []struct{ description, title, want string }{
+			{"Бонусы", "Повідомлення 2", "Бонусы"},
+			{"", "Почати", "bonuses"},
+			{"Повідомлення 2", "Бонусы", "Бонусы"},
+			{"", "Weekly бонусы", "Weekly бонусы"},
+		} {
+			b := bson.M{"command": "/bonuses", "title": test.title, "description": test.description, "text": "Сделай шаг к выигрышу"}
+			if !Block(b, legacy) || b["description"] != test.want || b["title"] != test.title {
+				t.Fatal(b)
+			}
+		}
+	}
+}
+
 func TestPublicationFields(t *testing.T) {
 	for _, b := range []bson.M{
-		{"command": "play", "title": "Почати"},
 		{"buttons": bson.A{bson.M{"label": "Отримати подарунок"}}},
 		{"replyKeyboard": bson.M{"input_field_placeholder": "Введіть слово"}},
 		{"questions": bson.A{bson.M{"options": bson.A{"Так", "Ні"}}}},

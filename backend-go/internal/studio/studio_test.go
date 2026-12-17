@@ -140,6 +140,33 @@ func TestDraftAndPublicationErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestPublishWithLocalizedEditorTitle(t *testing.T) {
+	button := doc{"id": "weekly", "label": "Weekly бонусы", "target": "start"}
+	bonus := doc{"id": "bonus", "type": "message", "command": "bonuses", "description": "Бонусы", "title": "Повідомлення 2", "text": "Выбери бонус", "buttons": []any{button}}
+	start := doc{"id": "start", "type": "start", "title": "Старт", "text": "Новый текст"}
+	row := doc{"id": "kent", "studioDraft": doc{"blocks": []any{start, bonus}}}
+	changes, err := publish(t.Context(), row, "", nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	editor := obj(changes["editorState"])
+	for _, source := range []doc{editor, obj(editor["studio"])} {
+		got := obj(list(source["blocks"])[1])
+		if got["description"] != "Бонусы" || got["command"] != "bonuses" {
+			t.Fatal(got)
+		}
+	}
+	if bonus["title"] != "Повідомлення 2" || button["label"] != "Weekly бонусы" {
+		t.Fatal("draft changed", bonus)
+	}
+	button["label"] = "Отримати бонус"
+	_, err = publish(t.Context(), row, "", nil, time.Now())
+	var bad *Error
+	if !errors.As(err, &bad) || bad.Status != 422 || bad.BlockID != "bonus" {
+		t.Fatal(err)
+	}
+}
+
 func TestReachableAndReferralIsolation(t *testing.T) {
 	blocks := []any{doc{"type": "start", "title": "Start", "id": "start", "text": "[click](https://t.me/Example?start=src:direct)", "buttons": []any{
 		doc{"id": "go", "label": "Open", "action": "url", "url": "tg://resolve?domain=example&start=linked"},

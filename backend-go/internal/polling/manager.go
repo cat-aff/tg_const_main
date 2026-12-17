@@ -164,7 +164,7 @@ func (w *worker) compile(state doc) error {
 		if !command.MatchString(cmd) || menu[cmd] != "" {
 			continue
 		}
-		label := []rune(first(b.Description, b.Name, b.Title, cmd))
+		label := []rune(first(b.Description, cmd))
 		menu[cmd] = string(label[:min(50, len(label))])
 	}
 	if w.blocks["start"] == nil {

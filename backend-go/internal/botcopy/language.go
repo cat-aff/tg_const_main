@@ -112,8 +112,15 @@ func Block(b bson.M, legacy bool) bool {
 			fields(b, key)
 		}
 	}
-	if web.String(b["command"]) != "" {
-		fields(b, "description", "name", "title")
+	// Titles and names belong to the editor. Only the selected description
+	// reaches setMyCommands. Never disable an entire branch for its metadata.
+	if cmd := strings.TrimPrefix(strings.TrimSpace(web.String(b["command"])), "/"); cmd != "" {
+		for _, label := range []string{web.String(b["description"]), web.String(b["name"]), web.String(b["title"]), cmd} {
+			if strings.TrimSpace(label) != "" && !Ukrainian(label) {
+				b["description"] = label
+				break
+			}
+		}
 	}
 	fields(object(b, "replyKeyboard"), "input_field_placeholder")
 	for _, row := range append([]bson.M{b}, objects(b, "questions")...) {

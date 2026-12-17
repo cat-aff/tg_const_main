@@ -23,6 +23,17 @@ test('legacy routing and rendered labels use the same Russian copy', () => {
     assert.equal(ukrainian(text), false, text);
   }
 });
+test('editor titles never replace valid Telegram command descriptions or block English labels', () => {
+  const block = { command: 'bonuses', title: 'Повідомлення 2', description: 'Бонусы', buttons: [{ label: 'Weekly бонусы' }] };
+  assert.equal(checkBlock(block), true);
+  assert.equal(block.description, 'Бонусы');
+  const legacy = { command: '/bonuses', name: 'Повідомлення 2', message: 'Выбери бонус' };
+  prepare({ blocks: [legacy] });
+  assert.equal(legacy.description, 'bonuses');
+  assert.equal(legacy.message, 'Выбери бонус');
+  assert.equal(checkBlock({ ...block, buttons: [{ label: 'Отримати бонус' }] }), false);
+});
+
 const oldReplies = rules.oldResults;
 const acceptedInputs = {
   'demo/src/bot-copy.js': oldReplies,
