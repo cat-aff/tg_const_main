@@ -67,8 +67,8 @@ function LiveCodeInventory({ bot, scope, kind, rewardPeriod, title, notify }) {
   function changeFilter(values) {
     setFilters(previous => ({ ...previous, page: 1, ...values }));
   }
-  async function add(codes, moveUnused, expiresAt) {
-    const result = await voucherApi.add(bot.id, type, scope, codes, moveUnused, expiresAt);
+  async function add(codes, options) {
+    const result = await voucherApi.add(bot.id, type, scope, codes, options);
     reload();
     return result;
   }
@@ -107,12 +107,12 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
     catch (error) { setFailure(error.message); }
     finally { setPending(false); }
   }
-  async function submit(values, moveUnused = false) {
+  async function submit(values, options) {
     if (!values.length) throw new Error('Не знайдено жодного коду для імпорту.');
-    const result = await add(values, moveUnused, moveUnused ? undefined : expiryValue(expiry));
+    const result = await add(values, options ?? { expiresAt: expiryValue(expiry) });
     if (result.added) setExpiry('');
-    setReceipt({ ...result, moved: result.moved ?? 0, codes: result.transferable ? values : [] });
-    if (result.added || result.moved) setText('');
+    setReceipt({ ...result, moved: result.moved ?? 0, codes: result.transferable || result.renewable ? values : [] });
+    if (result.added || result.moved || result.renewed) setText('');
   }
   return <section className="panel inventory">
     <PanelHeader title={title || t("Ваучери")} detail={stockDetail}>
@@ -129,7 +129,8 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
         void mutate(() => { setReceipt(null); return submit(parseVoucherCodes(text)); });
       }}>
         <Field label={t('Вставити коди')}>
-          <input name="codes" placeholder={t('Вставте коди через пробіл')} value={text} onChange={event => setText(event.target.value)} />
+          <input name="codes" placeholder={t('Вставте коди через пробіл')} value={text} disabled={pending}
+            onChange={event => { setReceipt(null); setText(event.target.value); }} />
         </Field>
         <Button type="submit" variant="primary" icon={Plus} disabled={!text.trim() || pending || (remote && !remote.data)}>{t('Додати коди')}</Button>
       </form>
@@ -143,7 +144,7 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
           await submit(parseVoucherCodes(decodeVoucherFile(buffer), { file: true }));
         });
       }} /></label>
-      <IconButton icon={Trash2} label={t("Видалити доступні ваучери")} onClick={() => setConfirm(true)} disabled={!available || pending} />
+      <IconButton icon={Trash2} label={t("Видалити доступні ваучери")} onClick={() => setConfirm('delete')} disabled={!available || pending} />
     </div>
     <div className={receipt ? 'panel-inset stack tight' : undefined}>
       <div role="status">{receipt && <>
@@ -154,6 +155,7 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
           : t('Додано {added} · Перенесено {moved} · Доступно тут з файлу: {count}', {
             added: number(receipt.added), moved: number(receipt.moved), count: number(receipt.availableHere),
           })}
+        {receipt.renewed != null && <> · {voucherLabel('renewed')} · {number(receipt.renewed)}</>}
         {receipt.expired > 0 && <> · {voucherLabel('expired')} · {number(receipt.expired)}</>}
         {receipt.issued > 0 && <> · {t('Уже видано: {count}', { count: number(receipt.issued) })}</>}
         {receipt.protected > 0 && <> · {t('З історією видачі: {count}', { count: number(receipt.protected) })}</>}
@@ -161,7 +163,11 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
       </>}</div>
       {receipt?.transferable > 0 && <div className="row-actions">
         {remote && <small>{voucherLabel('kept')}</small>}
-        <Button disabled={pending} onClick={() => mutate(() => submit(receipt.codes, true))}>{t('Перенести сюди')}</Button>
+        <Button disabled={pending} onClick={() => mutate(() => submit(receipt.codes, { moveUnused: true }))}>{t('Перенести сюди')}</Button>
+      </div>}
+      {receipt?.renewable > 0 && <div className="row-actions">
+        <small>{voucherLabel('renewHint')}</small>
+        <Button disabled={pending} onClick={() => setConfirm('renew')}>{voucherLabel('renewAction')} ({number(receipt.renewable)})</Button>
       </div>}
     </div>
     {(remote || codes.length > 0) && <div className="table-filters">
@@ -191,7 +197,11 @@ function Inventory({ title, notify, codes, available, used, add, remove, archive
       <Button disabled={remote.filters.page * remote.data.pageSize >= remote.data.total}
         onClick={() => remote.changeFilter({ page: remote.filters.page + 1 })}>{t('Наступна')}</Button>
     </div>}
-    {confirm && <Confirm close={() => setConfirm(false)} title={t("Видалити доступні ваучери?")} text={available + t(" кодів буде видалено.")}
+    {confirm === 'renew' && <Confirm close={() => setConfirm(false)}
+      title={voucherLabel('renewAction') + ' (' + number(receipt.renewable) + ') — ' + (title || t('Ваучери'))}
+      text={voucherLabel('renewConfirm')} confirmLabel={voucherLabel('renewAction')}
+      onConfirm={() => mutate(() => submit(receipt.codes, { renewProtected: true }))} />}
+    {confirm === 'delete' && <Confirm close={() => setConfirm(false)} title={t("Видалити доступні ваучери?")} text={available + t(" кодів буде видалено.")}
       onConfirm={() => mutate(async () => { await remove(); notify("Доступні ваучери видалено"); })} />}
   </section>;
 }

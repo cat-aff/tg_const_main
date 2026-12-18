@@ -75,6 +75,41 @@ func (p pool) insert(ctx context.Context, key doc, codes []string, a audit) (int
 	return result.UpsertedCount, nil
 }
 
+// Legacy databases can have more than one row for a code. Ignore ambiguous
+// matches, including a protected copy of a code that's still issued elsewhere.
+func renewalCandidates(protected doc) bson.A {
+	return bson.A{
+		doc{"$project": codeFields},
+		doc{"$group": doc{"_id": "$code", "n": doc{"$sum": 1}, "row": doc{"$first": "$$ROOT"}}},
+		doc{"$match": doc{"n": 1}},
+		doc{"$replaceWith": "$row"},
+		doc{"$match": merge(protected, rewards.NotExpired(time.Now()))},
+	}
+}
+
+func (p pool) renew(ctx context.Context, query, protected doc, a audit) (int64, error) {
+	pipeline := append(bson.A{doc{"$match": query}}, renewalCandidates(protected)...)
+	cur, err := p.collection.Aggregate(ctx, append(pipeline, doc{"$project": doc{"_id": 1}}))
+	if err != nil {
+		return 0, err
+	}
+	var rows []doc
+	if err := cur.All(ctx, &rows); err != nil {
+		return 0, err
+	}
+	ids := make(bson.A, len(rows))
+	for i, row := range rows {
+		ids[i] = row["_id"]
+	}
+	// A retry or concurrent confirmation must never reset a fresh claim.
+	filter := merge(protected, rewards.NotExpired(time.Now()), doc{"_id": doc{"$in": ids}})
+	result, err := p.collection.UpdateMany(ctx, filter, a.reassign(p.filter, true))
+	if err != nil {
+		return 0, err
+	}
+	return result.ModifiedCount, nil
+}
+
 func (s service) refill(r *http.Request, p pool) (any, error) {
 	body, err := web.Read(r)
 	if err != nil {
@@ -100,9 +135,15 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 		}
 		op = "move"
 	}
+	if body["renewProtected"] == true {
+		if !p.interactive || op != "import" {
+			return nil, failure{400, "Повторная выдача недоступна для этой операции."}
+		}
+		op = "renew"
+	}
 	if raw, ok := body["expiresAt"]; ok && raw != nil {
 		at, err := time.Parse(time.RFC3339, web.String(raw))
-		if err != nil || !at.After(time.Now()) || op == "move" {
+		if err != nil || !at.After(time.Now()) || op != "import" {
 			return nil, failure{400, "Укажите будущий срок действия для новых кодов."}
 		}
 		expiry = &at
@@ -111,14 +152,18 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if op == "move" {
+	switch op {
+	case "move":
 		// Recheck expiration and unissued status at the moment of transfer.
 		result, e := p.collection.UpdateMany(r.Context(), merge(query, transferable, rewards.NotExpired(time.Now())), a.transfer(p.filter))
 		err = e
 		if result != nil {
 			moved = result.ModifiedCount
 		}
-	} else {
+	case "renew":
+		// Import history counts accepted renewals under the separate renew operation.
+		added, err = p.renew(r.Context(), query, status["protected"], a)
+	default:
 		added, err = p.insert(r.Context(), key, codes, a)
 	}
 	if err = a.finish(r.Context(), added, moved, err); err != nil {
@@ -133,6 +178,9 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 	for name, filter := range states {
 		facets[name] = bson.A{doc{"$match": filter}, doc{"$count": "n"}}
 	}
+	if p.interactive {
+		facets["renewable"] = append(renewalCandidates(status["protected"]), doc{"$count": "n"})
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	cursor, err := p.collection.Aggregate(ctx, bson.A{doc{"$match": query}, doc{"$facet": facets}})
@@ -144,7 +192,10 @@ func (s service) refill(r *http.Request, p pool) (any, error) {
 		return nil, err
 	}
 	result := doc{"added": added, "moved": moved, "skipped": int64(len(codes)) - added - moved, "transferable": 0, "protected": 0}
-	for name := range states {
+	if op == "renew" {
+		result["renewed"], result["added"] = added, 0
+	}
+	for name := range facets {
 		result[name] = 0
 		if len(counts) > 0 {
 			if rows := web.List(counts[0][name]); len(rows) > 0 {

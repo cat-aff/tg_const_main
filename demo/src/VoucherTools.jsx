@@ -35,7 +35,8 @@ function SearchResult({ row, bots }) {
       {row.createdAt && <div>{label('imported')} · {stamp(row.createdAt)}</div>}
       {row.history?.map((event, index) => <div key={index}>
         {event.operation === 'moved' ? <>{label('movedFrom')} · {botName(event.botId)} / {event.quizId}</> :
-          <>{label('released')} · ID {event.usedBy} · {stamp(event.usedAt)}</>} · {stamp(event.at)}
+          <>{event.operation === 'renewed' ? <>{label('renewed')} · {botName(event.botId)} / {event.quizId}</> : label('released')}
+            {event.usedBy != null && <> · ID {event.usedBy}</>} · {stamp(event.usedAt)}</>} · {stamp(event.at)}
       </div>)}
       {(row.usedBy || row.usedAt) && <div>{t('Видано')} · {row.usedBy && <>ID {row.usedBy} · </>}{stamp(row.usedAt)}</div>}
       {row.expiresAt && <div>{label('expiry')} · {stamp(row.expiresAt)}</div>}

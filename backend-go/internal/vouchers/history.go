@@ -123,12 +123,26 @@ func (s service) imports(r *http.Request, p pool) (any, error) {
 	return doc{"rows": rows[:min(limit, len(rows))], "more": len(rows) > limit}, nil
 }
 
-// A pipeline captures the original pool in the same atomic update that moves
-// the voucher. The destination cannot change its expiration date.
+// Archive the old pool and any prior issuance in the same write that makes
+// the code available. Neither operation extends the voucher's expiration.
 func (a audit) transfer(target doc) mongo.Pipeline {
+	return a.reassign(target, false)
+}
+
+func (a audit) reassign(target doc, renew bool) mongo.Pipeline {
 	previous := doc{"botId": "$botId", "quizId": "$quizId", "batchId": "$batchId", "at": a.at, "operation": "moved"}
-	history := doc{"$concatArrays": bson.A{doc{"$ifNull": bson.A{"$voucherHistory", bson.A{}}}, bson.A{previous}}}
-	return mongo.Pipeline{bson.D{{Key: "$set", Value: doc{"botId": target["botId"], "quizId": target["quizId"], "activated": false, "batchId": a.id, "voucherHistory": history}}}}
+	fields := merge(target, doc{"activated": false, "batchId": a.id})
+	if renew {
+		previous["operation"] = "renewed"
+		previous["usedBy"] = "$activatedBy"
+		previous["usedAt"] = "$activatedAt"
+		previous["allocationKey"] = "$allocationKey"
+		for key := range noHistory {
+			fields[key] = "$$REMOVE"
+		}
+	}
+	fields["voucherHistory"] = doc{"$concatArrays": bson.A{doc{"$ifNull": bson.A{"$voucherHistory", bson.A{}}}, bson.A{previous}}}
+	return mongo.Pipeline{bson.D{{Key: "$set", Value: fields}}}
 }
 
 func (s service) search(r *http.Request) (any, error) {
@@ -145,7 +159,10 @@ func (s service) search(r *http.Request) (any, error) {
 	matches := []doc{}
 	const limit = 100
 	for _, name := range []string{quizCollection, loyaltyCollection} {
-		fields := merge(codeFields, doc{"botId": 1, "quizId": 1, "period": 1, "voucherHistory": 1})
+		fields := merge(codeFields, doc{"botId": 1, "quizId": 1, "period": 1})
+		for _, key := range []string{"operation", "botId", "quizId", "batchId", "at", "usedAt", "usedBy"} {
+			fields["voucherHistory."+key] = 1
+		}
 		rows, err := find(ctx, s.db.Collection(name), doc{"code": query.Code}, options.Find().SetProjection(fields).SetLimit(limit+1))
 		if err != nil {
 			return nil, err

@@ -219,6 +219,98 @@ func TestStockLoad(t *testing.T) {
 	}
 }
 
+func TestRenewProtectedQuizCodes(t *testing.T) {
+	db, mux, store := stockFixture(t)
+	ctx := t.Context()
+	codes := db.Collection(quizCollection)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	old := doc{"botId": "b", "quizId": "test", "activated": false, "activatedBy": 21, "activatedAt": now}
+	_, err := codes.InsertMany(ctx, []doc{
+		merge(old, doc{"code": "renew", "allocationKey": "old-key", "expiresAt": now.Add(time.Hour), "voucherHistory": bson.A{doc{"operation": "moved"}}}),
+		merge(old, doc{"code": "expired", "expiresAt": now.Add(-time.Hour)}),
+		merge(old, doc{"code": "issued", "activated": true}),
+		merge(old, doc{"code": "omitted"}),
+		{"code": "available", "botId": "b", "quizId": "test", "activated": false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const list = `"codes":["renew","issued","expired","available","renew"]`
+	const renew = "{" + list + `,"renewProtected":true}`
+	if send(mux, "POST", loyaltyPath, renew).Code != 400 ||
+		send(mux, "POST", quizPath, "{"+list+`,"renewProtected":true,"moveUnused":true}`).Code != 400 ||
+		send(mux, "POST", quizPath, "{"+list+`,"renewProtected":true,"expiresAt":"2099-01-01T00:00:00Z"}`).Code != 400 {
+		t.Fatal("invalid renewal accepted")
+	}
+	preview := payload(t, send(mux, "POST", quizPath, "{"+list+"}"))
+	if web.Int(preview["protected"]) != 2 || web.Int(preview["renewable"]) != 1 || web.Int(preview["issued"]) != 1 || web.Int(preview["transferable"]) != 1 {
+		t.Fatal(preview)
+	}
+	requests := race(mux, "POST", quizPath, renew)
+	if web.Int(payload(t, requests[0])["renewed"])+web.Int(payload(t, requests[1])["renewed"]) != 1 {
+		t.Fatal("concurrent renewals")
+	}
+	if n, err := codes.CountDocuments(ctx, doc{"botId": "b"}); err != nil || n != 4 {
+		t.Fatal("other vouchers changed", n, err)
+	}
+	search := send(mux, "POST", searchPath, `{"code":"renew"}`)
+	row := web.Map(web.List(payload(t, search)["rows"])[0])
+	history := web.List(row["history"])
+	if row["state"] != "available" || row["usedAt"] != nil || row["expiresAt"] == nil || len(history) != 2 || strings.Contains(search.Body.String(), "old-key") {
+		t.Fatal(row)
+	}
+	event := web.Map(history[1])
+	if event["operation"] != "renewed" || event["botId"] != "b" || web.Int(event["usedBy"]) != 21 || event["usedAt"] == nil {
+		t.Fatal(event)
+	}
+	if claim, err := store.Quiz(ctx, "a", "test", 42); err != nil || claim.Code != "renew" || !claim.Created {
+		t.Fatal(claim, err)
+	}
+	retry := payload(t, send(mux, "POST", quizPath, renew))
+	if web.Int(retry["renewed"]) != 0 || web.Int(retry["issued"]) != 2 || web.Int(retry["availableHere"]) != 0 {
+		t.Fatal(retry)
+	}
+	if claim, err := store.Quiz(ctx, "a", "test", 43); err != nil || claim.Found {
+		t.Fatal("double claim", claim, err)
+	}
+}
+
+func TestRenewMixedImport(t *testing.T) {
+	db, mux, _ := stockFixture(t)
+	const available, protected, issued = 41, 980, 132
+	codes := make([]string, available+protected+issued)
+	rows := make([]doc, len(codes))
+	for i := range rows {
+		codes[i] = fmt.Sprintf("voucher-%d", i)
+		rows[i] = doc{"botId": "b", "quizId": "test", "code": codes[i], "activated": i >= available+protected}
+		if i >= available {
+			rows[i]["activatedBy"] = i
+			rows[i]["activatedAt"] = time.Now()
+		}
+	}
+	if _, err := db.Collection(quizCollection).InsertMany(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	submit := func(move, renew bool) doc {
+		body, _ := json.Marshal(doc{"codes": codes, "moveUnused": move, "renewProtected": renew})
+		return payload(t, send(mux, "POST", quizPath, string(body)))
+	}
+	if res := submit(false, false); web.Int(res["transferable"]) != available || web.Int(res["renewable"]) != protected {
+		t.Fatal(res)
+	}
+	if res := submit(true, false); web.Int(res["availableHere"]) != available || web.Int(res["protected"]) != protected || web.Int(res["issued"]) != issued {
+		t.Fatal(res)
+	}
+	if res := submit(false, true); web.Int(res["availableHere"]) != available+protected || web.Int(res["renewed"]) != protected || web.Int(res["issued"]) != issued || web.Int(res["renewable"]) != 0 {
+		t.Fatal(res)
+	}
+	batches := payload(t, send(mux, "GET", quizPath+"/imports", ""))
+	last := web.Map(web.List(batches["rows"])[0])
+	if last["operation"] != "renew" || web.Int(last["added"]) != protected || last["status"] != "complete" {
+		t.Fatal(last)
+	}
+}
+
 func TestConcurrentImports(t *testing.T) {
 	db, mux, _ := stockFixture(t)
 	codes := make([]string, 500)

@@ -3,6 +3,19 @@ import test from 'node:test';
 import { getLanguage, setLanguage } from '../src/i18n.js';
 import { expiryValue, voucherDate, voucherLabel } from '../src/voucher-labels.js';
 import { voucherPools } from '../src/voucher-pools.js';
+import { voucherApi } from '../src/voucher-api.js';
+import { studioApi } from '../src/studio-api.js';
+
+test('only explicit confirmation requests renewal of the submitted codes', async t => {
+  const request = t.mock.method(studioApi, 'request', async () => ({}));
+  const codes = ['one', 'two'];
+  for (const options of [{}, { moveUnused: true }, { renewProtected: true }]) {
+    await voucherApi.add('bot', 'quiz', 'q', codes, options);
+  }
+  assert.deepEqual(request.mock.calls.map(call => call.arguments[1].json), [
+    { codes }, { codes, moveUnused: true }, { codes, renewProtected: true },
+  ]);
+});
 
 test('expiry remains optional and converts a future browser time to UTC', () => {
   assert.equal(expiryValue(''), undefined);

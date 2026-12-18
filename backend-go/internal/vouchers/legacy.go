@@ -28,7 +28,7 @@ func find(ctx context.Context, c *mongo.Collection, filter doc, opts *options.Fi
 }
 
 func (s service) available(r *http.Request) (any, error) {
-	return find(r.Context(), s.db.Collection(quizCollection), doc{"botId": r.PathValue("botId")}, options.Find())
+	return find(r.Context(), s.db.Collection(quizCollection), doc{"botId": r.PathValue("botId")}, options.Find().SetProjection(doc{"voucherHistory.allocationKey": 0}))
 }
 
 func (s service) quiz(r *http.Request) (any, error) {
